@@ -76,6 +76,9 @@ namespace Falk.CustomAPI
                     case "overriddencreatedon":
                     case "timezoneruleversionnumber":
                     case "utcconversiontimezonecode":
+                    case "tbs_docusignstatus":
+                    case "effectiveto":
+                    case "effectivefrom":
 
 
                     case "statecode":
