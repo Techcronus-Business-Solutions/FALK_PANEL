@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 
 namespace Falk_Plugins
 {
@@ -343,6 +344,10 @@ namespace Falk_Plugins
             string extGaugeName = GetLookupName("tbs_exteriorgauge");
             string extProfileName = GetLookupName("tbs_exteriorprofile");
             string extColorName = GetLookupName("tbs_exteriorcolor");
+            if (!string.IsNullOrEmpty(extColorName))
+            {
+                extColorName = Regex.Replace(extColorName, @"\sCAT\s[1-6]", "").Trim();
+            }
 
             string intFinishName = GetLookupName("tbs_interiorfinish");
             string intGaugeName = GetLookupName("tbs_interiorgauge");
@@ -350,13 +355,17 @@ namespace Falk_Plugins
             string intColorName = GetLookupName("tbs_interiorcolor");
             string thicknessName = GetLookupName("tbs_panelthickness");
 
+            if (!string.IsNullOrEmpty(intColorName))
+            {
+                intColorName = Regex.Replace(intColorName, @"\sCAT\s[1-6]", "").Trim();
+            }
 
             string extEmbossText = exteriorEmboss == "Y" ? "EMB" : "";
             string intEmbossText = interiorEmboss == "Y" ? "EMB" : "";
 
             bcItemDescription =
-                $"{thicknessName} {extFinishName} {extGaugeName}  {extProfileName} {extColorName} {extEmbossText}/ " +
-                $"{intFinishName} {intGaugeName}  {intProfileName} {intColorName}  {intEmbossText}";
+                $"{thicknessName} {extProfileName} {extGaugeName} {extColorName} {extEmbossText}/ " +
+                $" {intProfileName} {intGaugeName} {intColorName} {intEmbossText}";
 
             
 
