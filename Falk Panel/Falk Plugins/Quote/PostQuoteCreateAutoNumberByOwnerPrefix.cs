@@ -1,4 +1,5 @@
 ﻿using System;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 
@@ -21,7 +22,6 @@ namespace Falk_Plugins.Quote
 
             try
             {
-                // Stage 40: add the user's prefix
                 if (context.Stage == PostOperation)
                 {
                     IOrganizationServiceFactory factory =
@@ -53,21 +53,101 @@ namespace Falk_Plugins.Quote
             Entity quote = service.Retrieve(
                 "quote",
                 quoteId,
-                new ColumnSet("tbs_quoteno", "tbs_iscopy", "revisionnumber"));
+                new ColumnSet("tbs_quoteno", "tbs_iscopy", "revisionnumber",
+                              "createdon", "effectivefrom", "effectiveto"));
 
             bool isCopy = quote.GetAttributeValue<bool?>("tbs_iscopy") ?? false;
             int revisionNumber = quote.GetAttributeValue<int?>("revisionnumber") ?? 0;
 
             tracingService.Trace("Stage 40. isCopy={0}, revision={1}, quoteno='{2}'",
-    isCopy, revisionNumber, quote.GetAttributeValue<string>("tbs_quoteno"));
+                isCopy, revisionNumber, quote.GetAttributeValue<string>("tbs_quoteno"));
 
-            // Revise: keep the same quote number
-            if (revisionNumber > 0 && !isCopy)
+            // One update record for everything we change
+            Entity update = new Entity("quote", quoteId);
+
+            // 1) Effective From / To (only fills empty values)
+            SetEffectiveDates(quote, update, context, service, tracingService);
+
+            // 2) Quote number prefix (skipped on revise, same as before)
+            bool isRevise = revisionNumber > 0 && !isCopy;
+            if (isRevise)
             {
                 tracingService.Trace("Revise detected. Quote number not changed.");
-                return;
+            }
+            else
+            {
+                ApplyQuoteNumberPrefix(quote, update, context, service, tracingService);
             }
 
+            if (update.Attributes.Count > 0)
+            {
+                service.Update(update);
+            }
+        }
+
+        private void SetEffectiveDates(
+            Entity quote,
+            Entity update,
+            IPluginExecutionContext context,
+            IOrganizationService service,
+            ITracingService tracingService)
+        {
+            bool hasFrom = quote.Contains("effectivefrom") && quote["effectivefrom"] != null;
+            bool hasTo = quote.Contains("effectiveto") && quote["effectiveto"] != null;
+
+            if (hasFrom && hasTo)
+                return;
+
+            DateTime createdOnUtc = quote.GetAttributeValue<DateTime>("createdon");
+            DateTime createdLocal = ConvertToUserLocal(createdOnUtc, context, service, tracingService).Date;
+
+            tracingService.Trace("Created On (user local date): {0}", createdLocal);
+
+            if (!hasFrom)
+                update["effectivefrom"] = createdLocal;
+
+            if (!hasTo)
+                update["effectiveto"] = createdLocal.AddDays(30);
+        }
+
+        private DateTime ConvertToUserLocal(
+            DateTime utcTime,
+            IPluginExecutionContext context,
+            IOrganizationService service,
+            ITracingService tracingService)
+        {
+            Entity userSettings = service.Retrieve(
+                "usersettings",
+                context.InitiatingUserId,
+                new ColumnSet("timezonecode"));
+
+            int? timeZoneCode = userSettings.GetAttributeValue<int?>("timezonecode");
+
+            if (!timeZoneCode.HasValue)
+            {
+                tracingService.Trace("User time zone not found. Using UTC.");
+                return utcTime;
+            }
+
+            LocalTimeFromUtcTimeRequest request = new LocalTimeFromUtcTimeRequest
+            {
+                TimeZoneCode = timeZoneCode.Value,
+                UtcTime = utcTime
+            };
+
+            LocalTimeFromUtcTimeResponse response =
+                (LocalTimeFromUtcTimeResponse)service.Execute(request);
+
+            return response.LocalTime;
+        }
+
+        private void ApplyQuoteNumberPrefix(
+            Entity quote,
+            Entity update,
+            IPluginExecutionContext context,
+            IOrganizationService service,
+            ITracingService tracingService)
+        {
             string autoNumber = quote.GetAttributeValue<string>("tbs_quoteno");
 
             if (string.IsNullOrWhiteSpace(autoNumber))
@@ -91,9 +171,7 @@ namespace Falk_Plugins.Quote
             string finalQuoteNumber = prefix + "-" + autoNumber;
             tracingService.Trace("Final Quote Number: {0}", finalQuoteNumber);
 
-            Entity update = new Entity("quote", quoteId);
             update["tbs_quoteno"] = finalQuoteNumber;
-            service.Update(update);
         }
     }
 }
