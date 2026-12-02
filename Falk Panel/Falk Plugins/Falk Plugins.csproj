@@ -167,6 +167,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Opportunity\PostOpportunityCreateDefaultEstCloseDate.cs" />
     <Compile Include="Order\PostOrderCreateAutoNumberByOwnerPrefix.cs" />
     <Compile Include="Pricing Master\OrderExtraPricing.cs" />
     <Compile Include="Pricing Master\QuoteExtraPricing.cs" />

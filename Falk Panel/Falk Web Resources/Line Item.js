@@ -29,7 +29,7 @@ Falk.LineItem = {
         var feet = formContext.getAttribute("tbs_ft").getValue() ?? 0;
         var inches = formContext.getAttribute("tbs_in").getValue() ?? 0;
 
-        if (inches < 0 || inches > 11) {
+        if (inches < 0 || inches >= 12) {
             return;
         }
 
@@ -272,11 +272,11 @@ Falk.LineItem = {
         if (inches == null)
             return;
 
-        if (inches < 0 || inches > 11) {
+        if (inches < 0 || inches >= 12) {
 
             await Xrm.Navigation.openAlertDialog({
                 title: "Invalid Inches",
-                text: "Inches must be between 0 and 11."
+                text: "Inches must be between 0 and less than 12."
             });
 
             inchesAttr.setValue(null);
