@@ -190,7 +190,65 @@ namespace Falk_Plugins.Pricing_Master
                                 service.Update(updatesalesorder);
                             }
                         }
+                        // NEW: handle Create (e.g. Excel import) - PostOperation
+                        if (context.MessageName == "Create" && context.Stage == PostOperation)
+                        {
+                            if (IsFromQuoteConversion())
+                            {
+                                tracingService.Trace("Order created from quote - Create skipped.");
+                                return;
+                            }
+
+                            Entity order = service.Retrieve("salesorder", targetEntity.Id, new ColumnSet(
+                                "tbs_totalsqft", "tbs_totalfilteredsqft", "tbs_shopdrawings",
+                                "tbs_stampedandsealeddrawings", "tbs_weathertightwarranty",
+                                "transactioncurrencyid", "skippricecalculation"));
+
+                            int? skipPriceCalculation = GetOptionSetAttributeValue(order, "skippricecalculation");
+                            if (skipPriceCalculation.HasValue && skipPriceCalculation.Value == 1)
+                            {
+                                tracingService.Trace("Converted salesorder - Create skipped.");
+                                return;
+                            }
+
+                            int totalSQFT = GetIntAttributeValue(order, "tbs_totalsqft");
+                            int totalFilteredSQFT = GetIntAttributeValue(order, "tbs_totalfilteredsqft");
+                            Currency currencyCode = GetOrderCurrencyIsoCode(order, order);
+                            decimal baseAmount = (currencyCode.isoCode == "CAD") ? 3000m : 5000m;
+
+                            bool shopDrawings = order.GetAttributeValue<bool?>("tbs_shopdrawings") ?? false;
+                            bool stamped = order.GetAttributeValue<bool?>("tbs_stampedandsealeddrawings") ?? false;
+                            bool warranty = order.GetAttributeValue<bool?>("tbs_weathertightwarranty") ?? false;
+
+                            Money shopPrice = shopDrawings
+                                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * currencyCode.exchangeRate)
+                                : null;
+                            Money stampedPrice = stamped
+                                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
+                                : null;
+                            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+                                ? new Money(totalFilteredSQFT * 0.3m + 10000)
+                                : null;
+
+                            SyncOrderProductRowSafe(targetEntity.Id, shopDrawings, shopPrice, ShopDrawingsRowName);
+                            SyncOrderProductRowSafe(targetEntity.Id, stamped, stampedPrice, StampedSealedDrawingsRowName);
+                            SyncOrderProductRowSafe(targetEntity.Id, warranty, warrantyPrice, RoofWarrantyRowName);
+
+                            if (shopDrawings || stamped || warranty)
+                            {
+                                // Normal update (not bypass) so your existing Update PostOperation step
+                                // also refreshes freightamount from tbs_totalextrapricing.
+                                Entity upd = new Entity("salesorder", targetEntity.Id);
+                                upd["tbs_shopdrawingsprice"] = shopPrice;
+                                upd["tbs_stampedandsealedshopdrawingsprice"] = stampedPrice;
+                                upd["tbs_roofwarrantyprice"] = warrantyPrice;
+                                service.Update(upd);
+                            }
+                        }
+
                     }
+
+                    
                 }
                 else if (context.InputParameters.Contains(CONST_TARGETENTITY) && (context.InputParameters[CONST_TARGETENTITY] is EntityReference))
                 {
@@ -240,6 +298,8 @@ namespace Falk_Plugins.Pricing_Master
                                 updatesalesorder["tbs_totalfilteredsqft"] = GetFilteredSQFTFromOrderProducts(salesorderId);
 
                                 SafeUpdateParent(updatesalesorder);
+
+                                
                             }
                             catch (Exception ex)
                             {
@@ -248,6 +308,9 @@ namespace Falk_Plugins.Pricing_Master
                         }
                     }
                 }
+
+                
+
             }
             catch (Exception ex)
             {
@@ -531,5 +594,20 @@ namespace Falk_Plugins.Pricing_Master
                 return currencyEntity;
 
             }
+
+        private bool IsFromQuoteConversion()
+        {
+            IPluginExecutionContext parent = context.ParentContext;
+            while (parent != null)
+            {
+                if (parent.MessageName == "ConvertQuoteToSalesOrder" ||
+                    parent.PrimaryEntityName == "quote")
+                {
+                    return true;
+                }
+                parent = parent.ParentContext;
+            }
+            return false;
         }
+    }
     }

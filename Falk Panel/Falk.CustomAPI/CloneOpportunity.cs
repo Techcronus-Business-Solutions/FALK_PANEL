@@ -1,5 +1,6 @@
 ﻿using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
+using Microsoft.Xrm.Sdk.Messages;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -144,9 +145,14 @@ namespace Falk.CustomAPI
                 newOpp["name"] = oldOpp.GetAttributeValue<string>("name") + " - Copy";
             }
 
-            Guid newOpportunityId = service.Create(newOpp);
+            //Guid newOpportunityId = service.Create(newOpp);
 
-            return newOpportunityId;
+            //return newOpportunityId;
+
+            CreateRequest createRequest = new CreateRequest { Target = newOpp };
+            createRequest.Parameters["BypassCustomPluginExecution"] = true;
+            CreateResponse createResponse = (CreateResponse)service.Execute(createRequest);
+            return createResponse.id;
         }
         private void CloneOpportunityProducts(Guid oldOpportunityId, Guid newOpportunityId)
         {

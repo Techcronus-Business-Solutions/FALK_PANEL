@@ -176,6 +176,44 @@ namespace Falk_Plugins.Pricing_Master
                                 }
                             }
                         }
+
+                        // NEW: handle Create (e.g. Excel import) - PostOperation
+                        if (context.MessageName == "Create" && context.Stage == PostOperation)
+                        {
+                            Entity opp = service.Retrieve("opportunity", targetEntity.Id, new ColumnSet(
+                                "tbs_totalsqft", "tbs_totalfilteredsqft", "tbs_shopdrawings",
+                                "tbs_stampedandsealeddrawings", "tbs_weathertightwarranty",
+                                "transactioncurrencyid"));
+
+                            int totalSQFT = GetIntAttributeValue(opp, "tbs_totalsqft");
+                            int totalFilteredSQFT = GetIntAttributeValue(opp, "tbs_totalfilteredsqft");
+                            Currency currencyCode = GetOpportunityCurrencyIsoCode(opp, opp);
+                            decimal baseAmount = (currencyCode.isoCode == "CAD") ? 3000m : 5000m;
+
+                            bool shopDrawings = opp.GetAttributeValue<bool?>("tbs_shopdrawings") ?? false;
+                            bool stamped = opp.GetAttributeValue<bool?>("tbs_stampedandsealeddrawings") ?? false;
+                            bool warranty = opp.GetAttributeValue<bool?>("tbs_weathertightwarranty") ?? false;
+
+                            Money shopPrice = shopDrawings
+                                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * currencyCode.exchangeRate)
+                                : null;
+                            Money stampedPrice = stamped
+                                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
+                                : null;
+                            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+                                ? new Money(totalFilteredSQFT * 0.3m + 10000)
+                                : null;
+
+                            Entity upd = new Entity("opportunity", targetEntity.Id);
+                            upd["tbs_shopdrawingsprice"] = shopPrice;
+                            upd["tbs_stampedandsealedshopdrawingsprice"] = stampedPrice;
+                            upd["tbs_roofwarrantyprice"] = warrantyPrice;
+                            UpdateBypassingCustomLogic(upd);
+
+                            SyncShopDrawingsRowSafe(targetEntity.Id, shopDrawings, shopPrice, true);
+                            SyncOpportunityProductRowSafe(targetEntity.Id, stamped, stampedPrice, true, StampedSealedDrawingsRowName);
+                            SyncOpportunityProductRowSafe(targetEntity.Id, warranty, warrantyPrice, true, RoofWarrantyRowName);
+                        }
                     }
                 }
                 else if (context.InputParameters.Contains(CONST_TARGETENTITY) && (context.InputParameters[CONST_TARGETENTITY] is EntityReference))

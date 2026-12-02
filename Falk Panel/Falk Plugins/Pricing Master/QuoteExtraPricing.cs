@@ -66,7 +66,17 @@ namespace Falk_Plugins.Pricing_Master
                         {
                             HandleQuotePostUpdate();
                         }
+
+                        // NEW: quote Create (e.g. Excel import) - PostOperation
+                        
                     }
+                    else if (targetEntity.LogicalName == "quote" &&
+                    context.MessageName == "Create" &&
+                    context.Stage == PostOperation)
+                    {
+                        HandleQuotePostCreate();
+                    }
+
                 }
                 else if (context.InputParameters[CONST_TARGETENTITY] is EntityReference)
                 {
@@ -519,6 +529,83 @@ namespace Falk_Plugins.Pricing_Master
             service.Execute(request);
         }
         #endregion
+
+       
+        private void HandleQuotePostCreate()
+        {
+
+            if (targetEntity.GetAttributeValue<bool?>("tbs_iscopy") == true)
+            {
+                tracingService.Trace("Cloned quote (tbs_iscopy) - Create skipped.");
+                return;
+            }
+            if (IsFromOpportunityConversion())
+            {
+                tracingService.Trace("Quote created from opportunity - Create skipped.");
+                return;
+            }
+
+            Entity quote = service.Retrieve("quote", targetEntity.Id, new ColumnSet(
+                "tbs_totalsqft", "tbs_totalfilteredsqft", "tbs_shopdrawings",
+                "tbs_stampedandsealeddrawings", "tbs_weathertightwarranty",
+                "transactioncurrencyid", "skippricecalculation"));
+
+            int? skipPriceCalculation = GetOptionSetAttributeValue(quote, "skippricecalculation");
+            if (skipPriceCalculation.HasValue && skipPriceCalculation.Value == 1)
+            {
+                tracingService.Trace("Converted Quote - Create skipped.");
+                return;
+            }
+
+            int totalSQFT = GetIntAttributeValue(quote, "tbs_totalsqft");
+            int totalFilteredSQFT = GetIntAttributeValue(quote, "tbs_totalfilteredsqft");
+            Currency currencyCode = GetQuoteCurrencyIsoCode(quote, quote);
+            decimal baseAmount = (currencyCode.isoCode == "CAD") ? 3000m : 5000m;
+
+            bool shopDrawings = quote.GetAttributeValue<bool?>("tbs_shopdrawings") ?? false;
+            bool stamped = quote.GetAttributeValue<bool?>("tbs_stampedandsealeddrawings") ?? false;
+            bool warranty = quote.GetAttributeValue<bool?>("tbs_weathertightwarranty") ?? false;
+
+            Money shopPrice = shopDrawings
+                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * currencyCode.exchangeRate)
+                : null;
+            Money stampedPrice = stamped
+                ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
+                : null;
+            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+                ? new Money(totalFilteredSQFT * 0.3m + 10000m)
+                : null;
+
+            SyncQuoteProductRowSafe(targetEntity.Id, shopDrawings, shopPrice, ShopDrawingsRowName);
+            SyncQuoteProductRowSafe(targetEntity.Id, stamped, stampedPrice, StampedSealedDrawingsRowName);
+            SyncQuoteProductRowSafe(targetEntity.Id, warranty, warrantyPrice, RoofWarrantyRowName);
+
+            if (shopDrawings || stamped || warranty)
+            {
+                // Normal update (not bypass) so the existing Update PostOperation step
+                // also refreshes freightamount from tbs_totalextrapricing.
+                Entity upd = new Entity("quote", targetEntity.Id);
+                upd["tbs_shopdrawingsprice"] = shopPrice;
+                upd["tbs_stampedandsealedshopdrawingsprice"] = stampedPrice;
+                upd["tbs_roofwarrantyprice"] = warrantyPrice;
+                service.Update(upd);
+            }
+        }
+
+        private bool IsFromOpportunityConversion()
+        {
+            IPluginExecutionContext parent = context.ParentContext;
+            while (parent != null)
+            {
+                if (parent.MessageName == "GenerateQuoteFromOpportunity" ||
+                    parent.PrimaryEntityName == "opportunity")
+                {
+                    return true;
+                }
+                parent = parent.ParentContext;
+            }
+            return false;
+        }
 
         public static decimal RoundUpToNearest50(decimal value)
         {

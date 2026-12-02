@@ -116,6 +116,9 @@ namespace Falk.CustomAPI
 
             qe.Criteria.AddCondition("quoteid", ConditionOperator.Equal, oldQuoteId);
 
+            qe.AddOrder("isproductoverridden", OrderType.Descending);
+
+
             EntityCollection quoteProducts = service.RetrieveMultiple(qe);
 
             tracingService.Trace($"Quote Products Found : {quoteProducts.Entities.Count}");

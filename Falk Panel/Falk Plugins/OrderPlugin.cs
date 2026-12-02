@@ -354,6 +354,7 @@ namespace Falk_Plugins
             string intProfileName = GetLookupName("tbs_interiorprofile");
             string intColorName = GetLookupName("tbs_interiorcolor");
             string thicknessName = GetLookupName("tbs_panelthickness");
+            thicknessName = Regex.Replace(thicknessName, @"\s+(?=\d+$)", "");
 
             if (!string.IsNullOrEmpty(intColorName))
             {
