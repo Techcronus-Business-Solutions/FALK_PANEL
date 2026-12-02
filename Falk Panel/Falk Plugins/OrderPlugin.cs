@@ -364,8 +364,8 @@ namespace Falk_Plugins
             string intEmbossText = interiorEmboss == "Y" ? "EMB" : "";
 
             bcItemDescription =
-                $"{thicknessName} {extProfileName} {extGaugeName} {extColorName} {extEmbossText}/ " +
-                $" {intProfileName} {intGaugeName} {intColorName} {intEmbossText}";
+                $"{thicknessName} {extProfileName} {extGaugeName} {extColorName} {extEmbossText}/" +
+                $"{intProfileName} {intGaugeName} {intColorName} {intEmbossText}";
 
             
 
