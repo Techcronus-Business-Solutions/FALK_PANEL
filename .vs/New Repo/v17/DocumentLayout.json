@@ -1,7 +1,12 @@
 {
   "Version": 1,
   "WorkspaceRootPath": "C:\\Users\\admin\\OneDrive - Techcronus Business Solutions Pvt. Ltd\\Falk Panel\\New Repo\\",
-  "Documents": [],
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\admin\\OneDrive - Techcronus Business Solutions Pvt. Ltd\\Falk Panel\\New Repo\\Falk Panel\\Falk Web Resources\\Account.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:Falk Panel\\Falk Web Resources\\Account.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}"
+    }
+  ],
   "DocumentGroupContainers": [
     {
       "Orientation": 0,
@@ -9,7 +14,7 @@
       "DocumentGroups": [
         {
           "DockedWidth": 200,
-          "SelectedChildIndex": -1,
+          "SelectedChildIndex": 7,
           "Children": [
             {
               "$type": "Bookmark",
@@ -38,6 +43,19 @@
             {
               "$type": "Bookmark",
               "Name": "ST:134:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "Account.js",
+              "DocumentMoniker": "C:\\Users\\admin\\OneDrive - Techcronus Business Solutions Pvt. Ltd\\Falk Panel\\New Repo\\Falk Panel\\Falk Web Resources\\Account.js",
+              "RelativeDocumentMoniker": "Falk Panel\\Falk Web Resources\\Account.js",
+              "ToolTip": "C:\\Users\\admin\\OneDrive - Techcronus Business Solutions Pvt. Ltd\\Falk Panel\\New Repo\\Falk Panel\\Falk Web Resources\\Account.js",
+              "RelativeToolTip": "Falk Panel\\Falk Web Resources\\Account.js",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001646|",
+              "WhenOpened": "2026-12-07T06:08:06.274Z",
+              "EditorCaption": ""
             }
           ]
         }

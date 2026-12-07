@@ -45,9 +45,9 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="Account.js" />
     <Content Include="Contact.js" />
     <Content Include="AccountRibbon.js" />
-    <Content Include="Account.js" />
     <Content Include="Order.js" />
     <Content Include="Quote.js" />
     <Content Include="QuoteRibbon.js" />
