@@ -55,7 +55,8 @@ namespace Falk_Plugins
                                 }
                                 else
                                 {
-                                    throw new InvalidPluginExecutionException("Potential customer relationship type is not customer please select valid customer.");
+                                    throw new InvalidPluginExecutionException("This company is not a customer in Business Central yet. " +
+                                     "Ask Accounting to set it up, then create the order.");
                                 }
                             }
                             else
