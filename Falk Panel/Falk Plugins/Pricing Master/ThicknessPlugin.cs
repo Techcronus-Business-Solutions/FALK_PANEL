@@ -2,15 +2,16 @@
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
 namespace Falk_Plugins.Pricing_Master
 {
-    public class ThicknessPlugin:PluginBase
+    public class ThicknessPlugin : PluginBase
     {
-        public ThicknessPlugin():base(typeof(ThicknessPlugin)) { }
+        public ThicknessPlugin() : base(typeof(ThicknessPlugin)) { }
 
         #region Private Variables
         private IOrganizationService service { get; set; }
@@ -36,15 +37,21 @@ namespace Falk_Plugins.Pricing_Master
                         // ---------------- CREATE (PreOperation) ----------------
                         if (context.Stage == PreOperation && context.MessageName == CONST_CREATE)
                         {
-                            string panelThickness = GetLookupName(targetEntity, "tbs_product");
-                            decimal thicknessNumber = targetEntity.Contains("tbs_thicknessnumber") ? targetEntity.GetAttributeValue<decimal>("tbs_thicknessnumber") : 0;
+                            string panelName = GetLookupName(targetEntity, "tbs_product");
+                            decimal thicknessNumber = targetEntity.Contains("tbs_thicknessnumber")
+                                ? targetEntity.GetAttributeValue<decimal>("tbs_thicknessnumber")
+                                : 0m;
 
-                            string thicknessName = panelThickness + " " + thicknessNumber.ToString();
-                            //string thicknessName = thicknessNumber.ToString();
+                            // Formats 2.50 -> "2.5", 2.00 -> "2"
+                            string formattedNumber = thicknessNumber.ToString("G29", CultureInfo.InvariantCulture);
 
-                            tracingService.Trace(thicknessName);
+                            string thicknessName = string.IsNullOrWhiteSpace(panelName)
+                                ? formattedNumber
+                                : $"{panelName} {formattedNumber}".Trim();
+
+                            tracingService.Trace($"Thickness Name: {thicknessName}");
                             targetEntity["tbs_panelcombo"] = thicknessName;
-                            targetEntity["tbs_name"] = thicknessNumber.ToString();
+                            targetEntity["tbs_name"] = thicknessName;
                         }
                     }
                 }
@@ -66,11 +73,11 @@ namespace Falk_Plugins.Pricing_Master
             if (lookup == null)
                 return string.Empty;
 
-            // If Name is already available, use it
+            // If Name is already populated on the EntityReference, use it
             if (!string.IsNullOrWhiteSpace(lookup.Name))
                 return lookup.Name;
 
-            // Otherwise retrieve the record
+            // Otherwise retrieve the Product record's primary name attribute
             Entity record = service.Retrieve(
                 lookup.LogicalName,
                 lookup.Id,
@@ -81,21 +88,18 @@ namespace Falk_Plugins.Pricing_Master
 
         private void InitProperties(LocalPluginContext localcontext)
         {
-            //// Obtain the execution context service from the LocalContext.
             context = localcontext.PluginExecutionContext;
             if (context == null)
             {
                 throw new InvalidPluginExecutionException("Failed to retrieve Plugin Execution Context !");
             }
 
-            //Get the Organization Service from the LocalContext
             service = localcontext.OrganizationService;
             if (service == null)
             {
                 throw new InvalidPluginExecutionException("Failed to retrieve Organization Service !");
             }
 
-            //Get the Tracing Service from the LocalContext
             tracingService = localcontext.TracingService;
             if (tracingService == null)
             {
