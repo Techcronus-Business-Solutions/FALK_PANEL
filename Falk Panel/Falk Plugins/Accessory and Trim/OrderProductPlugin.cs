@@ -253,7 +253,7 @@ namespace Falk_Plugins.Accessory_and_Trim
                 query.ColumnSet.AddColumns("tbs_accessoryid");
                 LinkEntity pricing = query.AddLink("tbs_accessorypricing", "tbs_accessorypricing", "tbs_accessorypricingid");
                 pricing.EntityAlias = "pricing";
-                pricing.Columns.AddColumns("tbs_price", "tbs_unit", "tbs_canadacustomermargin");
+                pricing.Columns.AddColumns("tbs_price", "tbs_unit", "tbs_canadacustomermargin", "tbs_finish");
                 LinkEntity thickness = query.AddLink("tbs_accessory_tbs_thickness", "tbs_accessoryid", "tbs_accessoryid");
                 thickness.EntityAlias = "thickness";
                 thickness.LinkCriteria.AddCondition("tbs_thicknessid", ConditionOperator.Equal, panelThickness.Id);
@@ -315,6 +315,21 @@ namespace Falk_Plugins.Accessory_and_Trim
                 }
                 #endregion
 
+                #region Get Order Product Colors
+                const int FINISH_INTERIOR_MATCH = 2;
+                const int FINISH_EXTERIOR_MATCH = 3;
+
+                Entity orderProduct = service.Retrieve(
+                    "salesorderdetail",
+                    orderProductId,
+                    new ColumnSet("tbs_interiorcolor", "tbs_exteriorcolor"));
+
+                EntityReference interiorColor = orderProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+                EntityReference exteriorColor = orderProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+                tracingService.Trace("InteriorColor=" + (interiorColor?.Id.ToString() ?? "NULL") +
+                                     ", ExteriorColor=" + (exteriorColor?.Id.ToString() ?? "NULL"));
+                #endregion
+
                 #region Create Accessories
                 foreach (Entity accessory in accessories.Entities)
                 {
@@ -331,6 +346,20 @@ namespace Falk_Plugins.Accessory_and_Trim
 
                     var unit = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_unit")?.Value as EntityReference;
                     var price = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_price")?.Value as Money;
+                    OptionSetValue finish = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_finish")?.Value as OptionSetValue;
+                    EntityReference colorToSet = null;
+
+                    if (finish != null)
+                    {
+                        if (finish.Value == FINISH_INTERIOR_MATCH)
+                            colorToSet = interiorColor;
+                        else if (finish.Value == FINISH_EXTERIOR_MATCH)
+                            colorToSet = exteriorColor;
+                    }
+
+                    panelAccessory["tbs_color"] = colorToSet;   // null if no match
+                    tracingService.Trace("Finish=" + (finish?.Value.ToString() ?? "NULL") +
+                                         ", Color=" + (colorToSet?.Id.ToString() ?? "NULL"));
 
                     decimal currencyMultiplier = 1;
 
