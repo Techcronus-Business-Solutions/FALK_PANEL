@@ -401,9 +401,6 @@ namespace Falk_Plugins.Pricing_Master
                 //query.ColumnSet.AddColumns("tbs_trimid", "tbs_name", "tbs_unit");
                 query.ColumnSet.AddColumns("tbs_trimid", "tbs_name", "tbs_trimpricing");
 
-
-
-
                 LinkEntity query_tbs_trim_tbs_thickness = query.AddLink("tbs_trim_tbs_thickness", "tbs_trimid", "tbs_trimid");
                 query_tbs_trim_tbs_thickness.LinkCriteria.AddCondition("tbs_thicknessid", ConditionOperator.Equal, panelThickness.Id);
 
@@ -415,28 +412,49 @@ namespace Falk_Plugins.Pricing_Master
                 rule.Columns.AddColumn("tbs_ruleclass");
                 rule.LinkCriteria.AddCondition("tbs_panel", ConditionOperator.Equal, panelType.Id);
 
+                const int FINISH_INTERIOR_MATCH = 2;
+                const int FINISH_EXTERIOR_MATCH = 3;
+
+                Entity opportunityProduct = service.Retrieve("opportunityproduct", opportunityProductId, new ColumnSet("tbs_exteriorcolor", "tbs_interiorcolor"));
+                
+                EntityReference exteriorColor = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+                EntityReference interiorColor = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+
                 EntityCollection trims = service.RetrieveMultiple(query);
 
                 foreach (Entity trim in trims.Entities)
                 {
                     //tracingService.Trace($"Trim Exists? : {trim.Contains("tbs_unit").ToString()}");
 
-                    EntityReference trimPricingRef =
-                trim.GetAttributeValue<EntityReference>("tbs_trimpricing");
+                    EntityReference trimPricingRef = trim.GetAttributeValue<EntityReference>("tbs_trimpricing");
 
                     EntityReference unit = null;
+                    EntityReference colorToSet = null;
 
                     if (trimPricingRef != null)
                     {
                         Entity trimPricing = service.Retrieve(
                             "tbs_trimpricing",
                             trimPricingRef.Id,
-                            new ColumnSet("tbs_unit")
+                            new ColumnSet("tbs_unit", "tbs_finish")
                         );
 
                         unit = trimPricing.GetAttributeValue<EntityReference>("tbs_unit");
-                    }
 
+                        OptionSetValue finish = trimPricing.GetAttributeValue<OptionSetValue>("tbs_finish");
+
+                        if (finish != null)
+                        {
+                            if (finish.Value == FINISH_INTERIOR_MATCH)
+                            {
+                                colorToSet = interiorColor;
+                            }
+                            else if (finish.Value == FINISH_EXTERIOR_MATCH)
+                            {
+                                colorToSet = exteriorColor;
+                            }
+                        }
+                    }
 
                     Entity panelTrim = new Entity("tbs_opppaneltrim");
                     panelTrim["tbs_opportunityproduct"] = new EntityReference("opportunityproduct", opportunityProductId);
@@ -448,6 +466,7 @@ namespace Falk_Plugins.Pricing_Master
                     panelTrim["tbs_iscustomtrim"] = false;
                     panelTrim["transactioncurrencyid"] = currencyIsoCode != null ? new EntityReference("transactioncurrency", currencyIsoCode.id) : null;
                     panelTrim["tbs_isquantitycalculated"] = trim.Contains("rule.tbs_ruleclass") && trim.GetAttributeValue<AliasedValue>("rule.tbs_ruleclass").Value != null ? true : false;
+                    panelTrim["tbs_color"] = colorToSet;
 
                     Guid trimId = service.Create(panelTrim);
                     tracingService.Trace("trim created" + trimId);
