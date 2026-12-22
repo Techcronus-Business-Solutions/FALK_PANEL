@@ -339,7 +339,7 @@ namespace Falk.CustomAPI
             try
             {
                 //Fetch Order Territory
-                Entity order = service.Retrieve("salesorder", opportunityId, new ColumnSet("tbs_territory", "ransactioncurrencyid"));
+                Entity order = service.Retrieve("salesorder", opportunityId, new ColumnSet("tbs_territory", "transactioncurrencyid"));
 
 
                 EntityReference territoryRef = order.GetAttributeValue<EntityReference>("tbs_territory")

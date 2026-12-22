@@ -314,7 +314,7 @@ namespace Falk.CustomAPI
             try
             {
                 //Fetch quote's Territory
-                Entity quote = service.Retrieve("quote", quoteId, new ColumnSet("tbs_territory"));
+                Entity quote = service.Retrieve("quote", quoteId, new ColumnSet("tbs_territory","transactioncurrencyid"));
 
 
                 EntityReference territoryRef = quote.GetAttributeValue<EntityReference>("tbs_territory")

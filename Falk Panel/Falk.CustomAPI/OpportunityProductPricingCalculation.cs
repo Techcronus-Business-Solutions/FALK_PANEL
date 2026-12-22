@@ -314,7 +314,7 @@ namespace Falk.CustomAPI
             try
             {
                 //Fetch Opportunity's Territory
-                Entity opp = service.Retrieve("opportunity", opportunityId, new ColumnSet("tbs_territory"));
+                Entity opp = service.Retrieve("opportunity", opportunityId, new ColumnSet("tbs_territory", "transactioncurrencyid"));
 
 
                 EntityReference territoryRef = opp.GetAttributeValue<EntityReference>("tbs_territory")

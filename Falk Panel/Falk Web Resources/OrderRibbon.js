@@ -81,6 +81,28 @@ Falk.OrderRibbon = {
             return;
         }
 
+        var cleanOrderId = orderId.replace(/[{}]/g, "");
+
+        try {
+            var missingAccessoryColor = await Falk.OrderRibbon.CountMissingColor("tbs_orderpanelaccessory", cleanOrderId);
+            var missingTrimColor = await Falk.OrderRibbon.CountMissingColor("tbs_orderpaneltrim", cleanOrderId);
+
+            if (missingAccessoryColor > 0 || missingTrimColor > 0) {
+                Xrm.Navigation.openAlertDialog({
+                    title: "Color Required",
+                    text: "Please fill accessory and trim color, it's required."
+                });
+                return;
+            }
+        } catch (err) {
+            console.log("SubmitOrder - Error checking accessory/trim color:", err.message);
+            Xrm.Navigation.openAlertDialog({
+                title: "Validation Error",
+                text: "Unable to verify accessory and trim colors.\n\n" + err.message
+            });
+            return;
+        }
+
         orderId = orderId.replace(/[{}]/g, "");
 
         Xrm.Utility.showProgressIndicator("Submitting Order...");
@@ -93,7 +115,7 @@ Falk.OrderRibbon = {
             function success(result) {
 
                 Xrm.Navigation.openAlertDialog({
-                    text: "Order state changed successfully."
+                    text: "Order has been successfully submitted."
                 }).then(function () {
                     Xrm.Utility.closeProgressIndicator();
 
@@ -111,5 +133,25 @@ Falk.OrderRibbon = {
                 });
             }
         );
-    }
+    },
+    // Returns the number of records in the given table that belong to this order and have no color
+    CountMissingColor: async function (entityName, orderId) {
+        var fetchXml =
+            "<fetch aggregate='true'>" +
+            "  <entity name='" + entityName + "'>" +
+            "    <attribute name='" + entityName + "id' alias='cnt' aggregate='count' />" +
+            "    <filter>" +
+            "      <condition attribute='tbs_color' operator='null' />" +
+            "    </filter>" +
+            "    <link-entity name='salesorderdetail' from='salesorderdetailid' to='tbs_orderproduct' link-type='inner'>" +
+            "      <filter>" +
+            "        <condition attribute='salesorderid' operator='eq' value='" + orderId + "' />" +
+            "      </filter>" +
+            "    </link-entity>" +
+            "  </entity>" +
+            "</fetch>";
+
+        var result = await Xrm.WebApi.retrieveMultipleRecords(entityName, "?fetchXml=" + encodeURIComponent(fetchXml));
+        return result.entities.length > 0 ? (result.entities[0].cnt || 0) : 0;
+    },
 };
