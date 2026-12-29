@@ -37,6 +37,7 @@ namespace Falk_Plugins.Pricing_Master
                     Entity targetEntity = (Entity)context.InputParameters[CONST_TARGETENTITY];
                     if (targetEntity.LogicalName == "opportunityproduct")
                     {
+                        // ---------------- CREATE ----------------
                         if (context.MessageName == CONST_CREATE)
                         {
                             if (targetEntity.Contains("skippricecalculation") && targetEntity.GetAttributeValue<OptionSetValue>("skippricecalculation").Value != 1)
@@ -48,33 +49,21 @@ namespace Falk_Plugins.Pricing_Master
                                 if (context.Stage == PostOperation)
                                 {
                                     tracingService.Trace("create");
-                                  tracingService.Trace(
-                                    "skippricecalculation=" +
-                                    (targetEntity.Contains("skippricecalculation")
-                                        ? targetEntity.GetAttributeValue<OptionSetValue>("skippricecalculation").Value.ToString()
-                                        : "NULL"));
+                                    tracingService.Trace(
+                                        "skippricecalculation=" +
+                                        (targetEntity.Contains("skippricecalculation")
+                                            ? targetEntity.GetAttributeValue<OptionSetValue>("skippricecalculation").Value.ToString()
+                                            : "NULL"));
+
                                     EntityReference panelThickness = targetEntity.GetAttributeValue<EntityReference>("tbs_panelthickness");
-                                    tracingService.Trace(panelThickness.Id.ToString());
-
                                     EntityReference panelType = targetEntity.GetAttributeValue<EntityReference>("productid");
-
-                                    tracingService.Trace("Panel id " + panelType.Id.ToString());
-
                                     EntityReference currencyref = targetEntity.GetAttributeValue<EntityReference>("transactioncurrencyid");
-                                            tracingService.Trace(
-                                                "PanelThickness=" +
-                                                (panelThickness == null ? "NULL" : panelThickness.Id.ToString()));
- 
-                                            tracingService.Trace(
-                                                "PanelType=" +
-                                                (panelType == null ? "NULL" : panelType.Id.ToString()));
- 
-                                            tracingService.Trace(
-                                                "CurrencyRef=" +
-                                                (currencyref == null ? "NULL" : currencyref.Id.ToString()));
+
+                                    tracingService.Trace("PanelThickness=" + (panelThickness == null ? "NULL" : panelThickness.Id.ToString()));
+                                    tracingService.Trace("PanelType=" + (panelType == null ? "NULL" : panelType.Id.ToString()));
+                                    tracingService.Trace("CurrencyRef=" + (currencyref == null ? "NULL" : currencyref.Id.ToString()));
 
                                     Currency currency = GetCurrencyExchangeRate(service, currencyref);
-
 
                                     CreatePanelAccessories(service, targetEntity.Id, panelType, panelThickness, currency);
                                     tracingService.Trace("Panel Accessories created");
@@ -87,6 +76,8 @@ namespace Falk_Plugins.Pricing_Master
                                 }
                             }
                         }
+
+                        // ---------------- UPDATE (PostOperation) ----------------
                         if (context.MessageName == CONST_UPDATE && context.Stage == PostOperation)
                         {
                             try
@@ -101,40 +92,54 @@ namespace Falk_Plugins.Pricing_Master
                                 throw new InvalidPluginExecutionException(ex.Message);
                             }
                         }
+
+                        // ---------------- UPDATE (PreOperation) ----------------
                         if (context.MessageName == CONST_UPDATE && context.Stage == PreOperation)
                         {
                             try
                             {
                                 Entity PreImage = context.PreEntityImages["PreImage"];
 
-                                EntityReference panelThickness = targetEntity.Contains("tbs_panelthickness") ? targetEntity.GetAttributeValue<EntityReference>("tbs_panelthickness") : null;
-                                EntityReference prePanelThickness = PreImage.Contains("tbs_panelthickness") ? PreImage.GetAttributeValue<EntityReference>("tbs_panelthickness") : null;
-                                EntityReference panelType = targetEntity.Contains("productid") ? targetEntity.GetAttributeValue<EntityReference>("productid") : PreImage.GetAttributeValue<EntityReference>("productid");
+                                // Effective values: target if present, otherwise pre-image
+                                EntityReference panelThickness = targetEntity.Contains("tbs_panelthickness")
+                                    ? targetEntity.GetAttributeValue<EntityReference>("tbs_panelthickness")
+                                    : PreImage.GetAttributeValue<EntityReference>("tbs_panelthickness");
+                                EntityReference panelType = targetEntity.Contains("productid")
+                                    ? targetEntity.GetAttributeValue<EntityReference>("productid")
+                                    : PreImage.GetAttributeValue<EntityReference>("productid");
 
-                                bool thicknessChanged = (panelThickness == null && prePanelThickness != null) || (panelThickness != null && prePanelThickness == null) || (panelThickness != null && prePanelThickness != null && panelThickness.Id != prePanelThickness.Id);
+                                bool thicknessChanged = RefChanged(targetEntity, PreImage, "tbs_panelthickness");
+                                bool colorChanged = RefChanged(targetEntity, PreImage, "tbs_interiorcolor")
+                                                 || RefChanged(targetEntity, PreImage, "tbs_exteriorcolor");
 
-                                if (!thicknessChanged)
+                                tracingService.Trace($"thicknessChanged={thicknessChanged}, colorChanged={colorChanged}");
+
+                                if (!thicknessChanged && !colorChanged)
                                 {
-                                    tracingService.Trace("Panel thickness not changed. Skipping delete logic.");
+                                    tracingService.Trace("Thickness and colors not changed. Skipping delete logic.");
                                     return;
                                 }
-
-                                tracingService.Trace("Panel thickness changed. Deleting related records.");
 
                                 Guid oppProductId = targetEntity.Id;
                                 tracingService.Trace("Opportunity ProductId = " + oppProductId.ToString());
 
-                                EntityReference currencyref = targetEntity.Contains("transactioncurrencyid") ? targetEntity.GetAttributeValue<EntityReference>("transactioncurrencyid") : (PreImage.Contains("transactioncurrencyid") ? PreImage.GetAttributeValue<EntityReference>("transactioncurrencyid") : null);
+                                EntityReference currencyref = targetEntity.Contains("transactioncurrencyid")
+                                    ? targetEntity.GetAttributeValue<EntityReference>("transactioncurrencyid")
+                                    : (PreImage.Contains("transactioncurrencyid") ? PreImage.GetAttributeValue<EntityReference>("transactioncurrencyid") : null);
                                 tracingService.Trace("Currency ref = " + (currencyref != null ? currencyref.Id.ToString() : "null"));
                                 Currency currency = GetCurrencyExchangeRate(service, currencyref);
-                                tracingService.Trace("delete");
 
                                 DeleteOppAssociatedRecords(oppProductId);
                                 tracingService.Trace("delete");
 
-                                if (panelType != null)
+                                // New values = pre-image overlaid with target, so the NEW colors are used
+                                Entity effective = new Entity("opportunityproduct");
+                                foreach (var a in PreImage.Attributes) effective[a.Key] = a.Value;
+                                foreach (var a in targetEntity.Attributes) effective[a.Key] = a.Value;
+
+                                if (panelType != null && panelThickness != null)
                                 {
-                                    CreatePanelAccessories(service, targetEntity.Id, panelType, panelThickness, currency);
+                                    CreatePanelAccessories(service, targetEntity.Id, panelType, panelThickness, currency, effective);
                                     tracingService.Trace("Panel Accessories created");
 
                                     CreatePanelTrims(service, targetEntity.Id, panelType, panelThickness, currency);
@@ -217,6 +222,14 @@ namespace Falk_Plugins.Pricing_Master
                 throw new InvalidPluginExecutionException("Error occurred while creating Panel Accessory and Panel Trim records.", ex);
             }
         }
+
+        // True only when the attribute is in the target AND differs from the pre-image
+        private static bool RefChanged(Entity target, Entity pre, string attribute)
+        {
+            if (!target.Contains(attribute)) return false;
+            return target.GetAttributeValue<EntityReference>(attribute)?.Id
+                != pre.GetAttributeValue<EntityReference>(attribute)?.Id;
+        }
         private void DeleteOppAssociatedRecords(Guid oppProductId)
         {
             //Delete all line items related to opp prod
@@ -252,13 +265,13 @@ namespace Falk_Plugins.Pricing_Master
                 service.Delete("tbs_opppaneltrim", trim.Id);
             }
         }
-        private void CreatePanelAccessories(IOrganizationService service, Guid opportunityProductId, EntityReference panelType, EntityReference panelThickness, Currency currencyIsoCode)
+        private void CreatePanelAccessories(IOrganizationService service, Guid opportunityProductId, EntityReference panelType, EntityReference panelThickness, Currency currencyIsoCode, Entity effectiveValues = null)
         {
             try
             {
                 #region List Accessories
                 QueryExpression query = new QueryExpression("tbs_accessory");
-                query.ColumnSet.AddColumns("tbs_accessoryid");
+                query.ColumnSet.AddColumns("tbs_accessoryid", "tbs_salesid");
                 LinkEntity pricing = query.AddLink("tbs_accessorypricing", "tbs_accessorypricing", "tbs_accessorypricingid");
                 pricing.EntityAlias = "pricing";
                 pricing.Columns.AddColumns("tbs_price", "tbs_unit", "tbs_canadacustomermargin", "tbs_finish");
@@ -328,15 +341,44 @@ namespace Falk_Plugins.Pricing_Master
                 const int FINISH_INTERIOR_MATCH = 2;
                 const int FINISH_EXTERIOR_MATCH = 3;
 
-                Entity oppProduct = service.Retrieve(
-                    "opportunityproduct",
-                    opportunityProductId,
-                    new ColumnSet("tbs_interiorcolor", "tbs_exteriorcolor"));
+                EntityReference interiorColor;
+                EntityReference exteriorColor;
 
-                EntityReference interiorColor = oppProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
-                EntityReference exteriorColor = oppProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
-                tracingService.Trace("InteriorColor=" + (interiorColor?.Id.ToString() ?? "NULL") +
-                                     ", ExteriorColor=" + (exteriorColor?.Id.ToString() ?? "NULL"));
+                if (effectiveValues != null)
+                {
+                    // Update (PreOperation): use the new values passed in
+                    interiorColor = effectiveValues.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+                    exteriorColor = effectiveValues.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+
+                    // If a color attribute is in neither the target nor the pre-image,
+                    // it wasn't changed, so read the saved value.
+                    if (!effectiveValues.Contains("tbs_interiorcolor") || !effectiveValues.Contains("tbs_exteriorcolor"))
+                    {
+                        Entity saved = service.Retrieve("opportunityproduct", opportunityProductId,
+                            new ColumnSet("tbs_interiorcolor", "tbs_exteriorcolor"));
+
+                        if (!effectiveValues.Contains("tbs_interiorcolor"))
+                            interiorColor = saved.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+                        if (!effectiveValues.Contains("tbs_exteriorcolor"))
+                            exteriorColor = saved.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+                    }
+                }
+
+                else
+                {
+                    // Create (PostOperation): saved record already has the values
+                    Entity oppProduct = service.Retrieve(
+                        "opportunityproduct",
+                        opportunityProductId,
+                        new ColumnSet("tbs_interiorcolor", "tbs_exteriorcolor"));
+
+                    interiorColor = oppProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+                    exteriorColor = oppProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+                }
+                string interiorColorCode = GetColorCode(service, interiorColor);
+                string exteriorColorCode = GetColorCode(service, exteriorColor);
+                tracingService.Trace("InteriorColorCode=" + (interiorColorCode ?? "NULL") +
+                                     ", ExteriorColorCode=" + (exteriorColorCode ?? "NULL"));
                 #endregion
 
                 #region Create Accessories
@@ -354,18 +396,27 @@ namespace Falk_Plugins.Pricing_Master
                     var price = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_price")?.Value as Money;
                     OptionSetValue finish = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_finish")?.Value as OptionSetValue;
                     EntityReference colorToSet = null;
+                    string colorCode = null;
 
                     if (finish != null)
                     {
                         if (finish.Value == FINISH_INTERIOR_MATCH)
+                        {
                             colorToSet = interiorColor;
+                            colorCode = interiorColorCode;
+                        }
                         else if (finish.Value == FINISH_EXTERIOR_MATCH)
+                        {
                             colorToSet = exteriorColor;
+                            colorCode = exteriorColorCode;
+                        }
                     }
 
-                    panelAccessory["tbs_color"] = colorToSet;   // null if no match
-                    tracingService.Trace("Finish=" + (finish?.Value.ToString() ?? "NULL") +
-                                         ", Color=" + (colorToSet?.Id.ToString() ?? "NULL"));
+                    panelAccessory["tbs_color"] = colorToSet;
+
+                    string partNumber = accessory.GetAttributeValue<string>("tbs_salesid");
+                    panelAccessory["tbs_salesid"] = BuildAccessorySalesId(partNumber, colorCode);
+                    tracingService.Trace("Sales ID=" + panelAccessory["tbs_salesid"]);
 
                     decimal currencyMultiplier = 1;
 

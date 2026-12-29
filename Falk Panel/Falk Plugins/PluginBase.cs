@@ -372,5 +372,33 @@ namespace Falk_Plugins
                 id = currencyEntity.Id
             };
         }
+
+        #region Sales ID helpers
+
+        /// <summary>
+        /// Gets tbs_code from a color record, with trailing zeros dropped (CH00 -> CH).
+        /// </summary>
+        public static string GetColorCode(IOrganizationService service, EntityReference colorRef)
+        {
+            if (colorRef == null) return null;
+
+            Entity color = service.Retrieve(colorRef.LogicalName, colorRef.Id, new ColumnSet("tbs_code"));
+            string code = color.GetAttributeValue<string>("tbs_code")?.Trim();
+            if (string.IsNullOrEmpty(code)) return null;
+
+            string trimmed = code.TrimEnd('0');
+            return trimmed.Length > 0 ? trimmed : code;   // keep original if it is all zeros
+        }
+
+        /// <summary>
+        /// Accessory Sales ID = part number + "-" + color code (no color: part number only).
+        /// </summary>
+        public static string BuildAccessorySalesId(string partNumber, string colorCode)
+        {
+            if (string.IsNullOrWhiteSpace(partNumber)) return null;
+            return string.IsNullOrEmpty(colorCode) ? partNumber.Trim() : $"{partNumber.Trim()}-{colorCode}";
+        }
+
+        #endregion
     }
 }
