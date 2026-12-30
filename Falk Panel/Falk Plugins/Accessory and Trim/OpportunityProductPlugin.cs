@@ -5,6 +5,7 @@ using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Activities.Expressions;
 using System.Collections.Generic;
+using System.Drawing.Imaging;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -444,13 +445,13 @@ namespace Falk_Plugins.Pricing_Master
                 throw new InvalidPluginExecutionException("Error occurred while creating Panel Accessory and Panel Trim records.", ex);
             }
         }
-        private void CreatePanelTrims(IOrganizationService service, Guid opportunityProductId, EntityReference panelType, EntityReference panelThickness, Currency currencyIsoCode)
+        private void CreatePanelTrims(IOrganizationService service, Guid opportunityProductId, EntityReference panelType, EntityReference panelThickness, Currency currencyIsoCode, Entity effectiveValues = null)
         {
             try
             {
                 QueryExpression query = new QueryExpression("tbs_trim");
                 //query.ColumnSet.AddColumns("tbs_trimid", "tbs_name", "tbs_unit");
-                query.ColumnSet.AddColumns("tbs_trimid", "tbs_name", "tbs_trimpricing");
+                query.ColumnSet.AddColumns("tbs_trimid", "tbs_name", "tbs_trimpricing", "tbs_salesid");
 
                 LinkEntity query_tbs_trim_tbs_thickness = query.AddLink("tbs_trim_tbs_thickness", "tbs_trimid", "tbs_trimid");
                 query_tbs_trim_tbs_thickness.LinkCriteria.AddCondition("tbs_thicknessid", ConditionOperator.Equal, panelThickness.Id);
@@ -466,10 +467,27 @@ namespace Falk_Plugins.Pricing_Master
                 const int FINISH_INTERIOR_MATCH = 2;
                 const int FINISH_EXTERIOR_MATCH = 3;
 
-                Entity opportunityProduct = service.Retrieve("opportunityproduct", opportunityProductId, new ColumnSet("tbs_exteriorcolor", "tbs_interiorcolor"));
-                
+                Entity opportunityProduct = service.Retrieve("opportunityproduct", opportunityProductId, new ColumnSet("tbs_exteriorcolor", "tbs_interiorcolor", "tbs_exteriorfinish", "tbs_interiorfinish", "tbs_exteriorgauge", "tbs_interiorgauge", "tbs_exterioremboss", "tbs_interioremboss"));
+
+                if (effectiveValues != null)
+                {
+                    foreach (var attribute in effectiveValues.Attributes)
+                    {
+                        opportunityProduct[attribute.Key] = attribute.Value;
+                    }
+                }
+
                 EntityReference exteriorColor = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
                 EntityReference interiorColor = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+
+                EntityReference exteriorGauge = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorgauge");
+                EntityReference interiorGauge = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorgauge");
+
+                EntityReference exteriorFinish = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorfinish");
+                EntityReference interiorFinish = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorfinish");
+
+                OptionSetValue exteriorEmbossed = opportunityProduct.GetAttributeValue<OptionSetValue>("tbs_exterioremboss");
+                OptionSetValue interiorEmbossed = opportunityProduct.GetAttributeValue<OptionSetValue>("tbs_interioremboss");
 
                 EntityCollection trims = service.RetrieveMultiple(query);
 
@@ -481,6 +499,11 @@ namespace Falk_Plugins.Pricing_Master
 
                     EntityReference unit = null;
                     EntityReference colorToSet = null;
+                    EntityReference gaugeToSet = null;
+                    EntityReference finishToSet = null;
+
+                    bool isEmbossed = false;
+                    const int EMBOSS_YES = 1;
 
                     if (trimPricingRef != null)
                     {
@@ -499,13 +522,28 @@ namespace Falk_Plugins.Pricing_Master
                             if (finish.Value == FINISH_INTERIOR_MATCH)
                             {
                                 colorToSet = interiorColor;
+                                gaugeToSet = interiorGauge;
+                                finishToSet = interiorFinish;
+                                isEmbossed = interiorEmbossed != null && interiorEmbossed.Value == EMBOSS_YES;
                             }
                             else if (finish.Value == FINISH_EXTERIOR_MATCH)
                             {
                                 colorToSet = exteriorColor;
+                                gaugeToSet = exteriorGauge;
+                                finishToSet = exteriorFinish;
+                                isEmbossed = exteriorEmbossed != null && exteriorEmbossed.Value == EMBOSS_YES;
                             }
                         }
                     }
+                    string gaugeCode = GetMasterCode(service, gaugeToSet, "tbs_code");
+
+                    string finishCode = GetMasterCode(service, finishToSet, "tbs_code");
+
+                    string colorCode = GetMasterCode(service, colorToSet, "tbs_code");
+
+                    string trimNumber = trim.GetAttributeValue<string>("tbs_salesid");
+
+                    string salesId = GenerateTrimSalesId(trimNumber, gaugeCode, finishCode, colorCode, isEmbossed);
 
                     Entity panelTrim = new Entity("tbs_opppaneltrim");
                     panelTrim["tbs_opportunityproduct"] = new EntityReference("opportunityproduct", opportunityProductId);
@@ -518,6 +556,7 @@ namespace Falk_Plugins.Pricing_Master
                     panelTrim["transactioncurrencyid"] = currencyIsoCode != null ? new EntityReference("transactioncurrency", currencyIsoCode.id) : null;
                     panelTrim["tbs_isquantitycalculated"] = trim.Contains("rule.tbs_ruleclass") && trim.GetAttributeValue<AliasedValue>("rule.tbs_ruleclass").Value != null ? true : false;
                     panelTrim["tbs_color"] = colorToSet;
+                    panelTrim["tbs_salesid"] = salesId;
 
                     Guid trimId = service.Create(panelTrim);
                     tracingService.Trace("trim created" + trimId);
@@ -529,7 +568,100 @@ namespace Falk_Plugins.Pricing_Master
                 throw new InvalidPluginExecutionException("Error occurred while creating Panel Accessory and Panel Trim records.", ex);
             }
         }
+        private string GetMasterCode(IOrganizationService service, EntityReference masterReference, string codeField)
+        {
+            if (masterReference == null)
+            {
+                return null;
+            }
 
+            Entity master = service.Retrieve(masterReference.LogicalName, masterReference.Id, new ColumnSet(codeField));
+
+            return master.GetAttributeValue<string>(codeField);
+        }
+        private string GenerateTrimSalesId(string trimNumber, string gaugeCode, string finishCode, string colorCode, bool isEmbossed)
+        {
+            if (string.IsNullOrWhiteSpace(trimNumber) || string.IsNullOrWhiteSpace(gaugeCode) || string.IsNullOrWhiteSpace(finishCode) || string.IsNullOrWhiteSpace(colorCode))
+            {
+                return null;
+            }
+
+            string formattedColorCode = colorCode.Trim().TrimEnd('0');
+
+            if (string.IsNullOrWhiteSpace(formattedColorCode))
+            {
+                return null;
+            }
+
+            string salesId = string.Join("-", trimNumber.Trim(), gaugeCode.Trim(), finishCode.Trim(), formattedColorCode);
+
+            if (isEmbossed)
+            {
+                salesId += "-EM";
+            }
+
+            return salesId;
+        }
+        private string CalculatePanelTrimSalesId(IOrganizationService service, EntityReference trimRef, EntityReference trimColor, Entity opportunityProduct)
+        {
+            if (trimRef == null || opportunityProduct == null)
+                return null;
+
+            if (trimColor == null)
+                return null;
+
+            const int FINISH_INTERIOR_MATCH = 2;
+            const int FINISH_EXTERIOR_MATCH = 3;
+
+            Entity trim = service.Retrieve("tbs_trim", trimRef.Id, new ColumnSet("tbs_name", "tbs_trimpricing", "tbs_salesid"));
+
+            string trimNumber = trim.GetAttributeValue<string>("tbs_salesid");
+
+            EntityReference trimPricingRef = trim.GetAttributeValue<EntityReference>("tbs_trimpricing");
+
+            if (trimPricingRef == null)
+                return null;
+
+            Entity trimPricing = service.Retrieve("tbs_trimpricing", trimPricingRef.Id, new ColumnSet("tbs_finish"));
+
+            OptionSetValue finishRule = trimPricing.GetAttributeValue<OptionSetValue>("tbs_finish");
+
+            if (finishRule == null)
+                return null;
+
+            EntityReference gaugeToSet = null;
+            EntityReference finishToSet = null;
+            bool isEmbossed = false;
+
+            if (finishRule.Value == FINISH_INTERIOR_MATCH)
+            {
+                gaugeToSet = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorgauge");
+
+                finishToSet = opportunityProduct.GetAttributeValue<EntityReference>("tbs_interiorfinish");
+
+                isEmbossed = opportunityProduct.GetAttributeValue<bool>("tbs_interioremboss");
+            }
+            else if (finishRule.Value == FINISH_EXTERIOR_MATCH)
+            {
+                gaugeToSet = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorgauge");
+
+                finishToSet = opportunityProduct.GetAttributeValue<EntityReference>("tbs_exteriorfinish");
+
+                isEmbossed = opportunityProduct.GetAttributeValue<bool>("tbs_exterioremboss");
+            }
+            else
+            {
+                return null;
+            }
+
+            string gaugeCode = GetMasterCode(service, gaugeToSet, "tbs_code");
+
+            string finishCode = GetMasterCode(service, finishToSet, "tbs_code");
+
+            string colorCode = GetMasterCode(service, trimColor, "tbs_code");
+
+            return GenerateTrimSalesId(trimNumber, gaugeCode, finishCode, colorCode, isEmbossed);
+        }
         private void UpdatePanelAccessQty(IOrganizationService service, Guid oppProdId)
         {
             tracingService.Trace("Opportunity ProductId = " + oppProdId.ToString());
