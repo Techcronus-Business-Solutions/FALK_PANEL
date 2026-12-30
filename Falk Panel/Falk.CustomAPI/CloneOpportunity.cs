@@ -88,8 +88,6 @@ namespace Falk.CustomAPI
 
                 Guid newOpportunityId = CloneOpportunityRecord(oppRef.Id);
 
-                InitializeClonedOpportunityBPF(oppRef.Id, newOpportunityId);
-
                 CloneOpportunityProducts(oppRef.Id, newOpportunityId);
 
                 tracingService.Trace("New Opportunity Id = " + newOpportunityId);
@@ -161,133 +159,6 @@ namespace Falk.CustomAPI
             CreateResponse createResponse = (CreateResponse)service.Execute(createRequest);
             return createResponse.id;
         }
-        private void InitializeClonedOpportunityBPF(Guid oldOpportunityId, Guid newOpportunityId)
-        {
-            tracingService.Trace("Initializing BPF for cloned Opportunity: " + newOpportunityId);
-
-            const string bpfEntity = "tbs_saleslifecycleprocess";
-            const string opportunityLookup = "bpf_opportunityid";
-
-            QueryExpression sourceQuery = new QueryExpression(bpfEntity);
-
-            sourceQuery.ColumnSet = new ColumnSet("processid", "activestageid", "traversedpath", opportunityLookup);
-
-            sourceQuery.Criteria.AddCondition(opportunityLookup, ConditionOperator.Equal, oldOpportunityId);
-
-            Entity sourceBpf = service.RetrieveMultiple(sourceQuery).Entities.FirstOrDefault();
-
-            if (sourceBpf == null)
-            {
-                throw new InvalidPluginExecutionException("Sales Lifecycle Process not found on original Opportunity.");
-            }
-
-            EntityReference processRef =
-        sourceBpf.GetAttributeValue<EntityReference>("processid");
-
-            if (processRef == null)
-            {
-                throw new InvalidPluginExecutionException(
-                    "Sales Lifecycle Process definition not found.");
-            }
-
-            // STEP 2: Retrieve process stages
-            QueryExpression stageQuery =
-                new QueryExpression("processstage");
-
-            stageQuery.ColumnSet = new ColumnSet(
-                "processstageid",
-                "stagename",
-                "processid"
-            );
-
-            stageQuery.Criteria.AddCondition(
-                "processid",
-                ConditionOperator.Equal,
-                processRef.Id);
-
-            EntityCollection stages =
-                service.RetrieveMultiple(stageQuery);
-
-            Entity initialStage =
-                stages.Entities.FirstOrDefault(
-                    x => x.GetAttributeValue<string>("stagename") == "Initial");
-
-            Entity budgetQuoteStage =
-                stages.Entities.FirstOrDefault(
-                    x => x.GetAttributeValue<string>("stagename") == "Budget Quote");
-
-            if (initialStage == null || budgetQuoteStage == null)
-            {
-                throw new InvalidPluginExecutionException(
-                    "Initial or Budget Quote stage not found.");
-            }
-
-            Guid initialStageId = initialStage.Id;
-            Guid budgetQuoteStageId = budgetQuoteStage.Id;
-
-            // STEP 3: Check existing BPF instance
-            QueryExpression newBpfQuery =
-                new QueryExpression(bpfEntity);
-
-            newBpfQuery.ColumnSet = new ColumnSet(
-                "activestageid",
-                "traversedpath",
-                "processid"
-            );
-
-            newBpfQuery.Criteria.AddCondition(
-                opportunityLookup,
-                ConditionOperator.Equal,
-                newOpportunityId);
-
-            Entity existingBpf =
-                service.RetrieveMultiple(newBpfQuery)
-                       .Entities
-                       .FirstOrDefault();
-
-            // STEP 4: Create BPF instance if missing
-            if (existingBpf == null)
-            {
-                tracingService.Trace(
-                    "No BPF found. Creating Sales Lifecycle Process.");
-
-                Entity newBpf = new Entity(bpfEntity);
-
-                newBpf[opportunityLookup] =
-                    new EntityReference(
-                        "opportunity",
-                        newOpportunityId);
-
-                newBpf["processid"] = processRef;
-
-                newBpf["activestageid"] =
-                    new EntityReference(
-                        "processstage",
-                        initialStageId);
-
-                Guid newBpfId = service.Create(newBpf);
-
-                tracingService.Trace(
-                    "BPF Created: " + newBpfId);
-
-                existingBpf = new Entity(bpfEntity, newBpfId);
-            }
-
-            // STEP 5: Move BPF to Budget Quote
-            Entity bpfUpdate =
-                new Entity(bpfEntity, existingBpf.Id);
-
-            bpfUpdate["activestageid"] =
-                new EntityReference(
-                    "processstage",
-                    budgetQuoteStageId);
-
-            bpfUpdate["traversedpath"] =
-                initialStageId.ToString() + "," +
-                budgetQuoteStageId.ToString();
-
-            service.Update(bpfUpdate);
-        }
         private void CloneOpportunityProducts(Guid oldOpportunityId, Guid newOpportunityId)
         {
             QueryExpression qe = new QueryExpression("opportunityproduct");
@@ -326,11 +197,11 @@ namespace Falk.CustomAPI
 
                     Guid clonedProductId = (Guid)response.Results["ClonedOpportunityProductId"];
 
-                    Entity updateProduct = new Entity("opportunityproduct", clonedProductId);
+                    //Entity updateProduct = new Entity("opportunityproduct", clonedProductId);
 
-                    updateProduct["opportunityid"] = new EntityReference("opportunity", newOpportunityId);
+                    //updateProduct["opportunityid"] = new EntityReference("opportunity", newOpportunityId);
 
-                    service.Update(updateProduct);
+                    //service.Update(updateProduct);
 
                     tracingService.Trace($"Cloned Product : {clonedProductId}");
                 }
@@ -435,7 +306,7 @@ namespace Falk.CustomAPI
                 throw new InvalidPluginExecutionException("Failed to retrieve Plugin Execution Context !");
             }
 
-            //Get the Organization Service from the LocalContext
+            //Get the Organization Service from the LocalContexta
             service = localcontext.OrganizationService;
             if (service == null)
             {

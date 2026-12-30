@@ -80,15 +80,19 @@ namespace Falk.CustomAPI
                     case "effectiveto":
                     case "effectivefrom":
 
-
                     case "statecode":
                     case "statuscode":
 
                     case "closedon":
 
-                  case "processid":
-                  case "stageid":
-                  case "traversedpath":
+                    case "processid":
+                    case "stageid":
+                    case "traversedpath":
+
+                    case "ownerid":
+                    case "owninguser":
+                    case "owningteam":
+                    case "owningbusinessunit":
                         continue;
                 }
                 newQuote[attribute.Key] = attribute.Value;
@@ -98,6 +102,8 @@ namespace Falk.CustomAPI
             {
                 newQuote["name"] = oldQuote.GetAttributeValue<string>("name") + " - Copy";
             }
+
+            newQuote["ownerid"] = new EntityReference("systemuser", context.InitiatingUserId);
 
             newQuote["tbs_iscopy"] = true;
             newQuote["statecode"] = new OptionSetValue(0);
@@ -139,6 +145,10 @@ namespace Falk.CustomAPI
                         case "modifiedby":
                         case "versionnumber":
                         case "importsequencenumber":
+                        case "ownerid":
+                        case "owninguser":
+                        case "owningteam":
+                        case "owningbusinessunit":
                             continue;
                     }
 
@@ -147,11 +157,15 @@ namespace Falk.CustomAPI
 
                 newProduct["quoteid"] = new EntityReference("quote", newQuoteId);
 
+                newProduct["ownerid"] = new EntityReference("systemuser", context.InitiatingUserId);
+
                 newProduct["tbs_isquoteclone"] = true;
 
                 newProduct["skippricecalculation"] =new OptionSetValue(1);
 
                 Guid newQuoteProductId = service.Create(newProduct);
+
+                newProduct["ownerid"] = new EntityReference("systemuser", context.InitiatingUserId);
 
                 tracingService.Trace($"Quote Product Created : {newQuoteProductId}");
 
@@ -166,6 +180,8 @@ namespace Falk.CustomAPI
                 quoteProductUpdate["skippricecalculation"] = new OptionSetValue(0);
 
                 service.Update(quoteProductUpdate);
+
+                CalculateClonedQuoteProductPricing(newQuoteProductId);
             }
         }
         private void CreateQuoteLineItems(Guid oldQuoteProductId, Guid newQuoteProductId)
@@ -257,6 +273,119 @@ namespace Falk.CustomAPI
 
                 service.Create(newQuoteTrim);
             }
+        }
+        private void CalculateClonedQuoteProductPricing(Guid clonedQuoteProductId)
+        {
+            Entity quoteProduct = service.Retrieve("quotedetail", clonedQuoteProductId,
+                new ColumnSet(
+                    "isproductoverridden",
+                    "productid",
+                    "tbs_panelthickness",
+                    "tbs_priceleveltier",
+                    "tbs_exteriorfinish",
+                    "tbs_interiorfinish",
+                    "tbs_exteriorgauge",
+                    "tbs_interiorgauge",
+                    "tbs_exteriorcolor",
+                    "tbs_interiorcolor",
+                    "tbs_quoteexteriorcolorcategory",
+                    "tbs_quoteinteriorcolorcategory",
+                    "tbs_exterioremboss",
+                    "tbs_interioremboss"
+                ));
+
+            // Skip Write-In Products
+            bool isWriteInProduct = quoteProduct.GetAttributeValue<bool>("isproductoverridden");
+
+            if (isWriteInProduct)
+            {
+                tracingService.Trace("Write-In Quote Product. Pricing calculation skipped.");
+
+                return;
+            }
+
+            EntityReference productRef = quoteProduct.GetAttributeValue<EntityReference>("productid");
+
+            EntityReference panelThickness = quoteProduct.GetAttributeValue<EntityReference>("tbs_panelthickness");
+
+            EntityReference priceLevelTier = quoteProduct.GetAttributeValue<EntityReference>("tbs_priceleveltier");
+
+            EntityReference exteriorFinish = quoteProduct.GetAttributeValue<EntityReference>("tbs_exteriorfinish");
+
+            EntityReference interiorFinish = quoteProduct.GetAttributeValue<EntityReference>("tbs_interiorfinish");
+
+            EntityReference exteriorGauge = quoteProduct.GetAttributeValue<EntityReference>("tbs_exteriorgauge");
+
+            EntityReference interiorGauge = quoteProduct.GetAttributeValue<EntityReference>("tbs_interiorgauge");
+
+            EntityReference exteriorColor = quoteProduct.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+
+            EntityReference interiorColor = quoteProduct.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+
+            OptionSetValue exteriorColorCategory = quoteProduct.GetAttributeValue<OptionSetValue>("tbs_quoteexteriorcolorcategory");
+
+            OptionSetValue interiorColorCategory = quoteProduct.GetAttributeValue<OptionSetValue>("tbs_quoteinteriorcolorcategory");
+
+            OptionSetValue exteriorEmboss = quoteProduct.GetAttributeValue<OptionSetValue>("tbs_exterioremboss");
+
+            OptionSetValue interiorEmboss = quoteProduct.GetAttributeValue<OptionSetValue>("tbs_interioremboss");
+
+            if (productRef == null ||
+                panelThickness == null ||
+                priceLevelTier == null ||
+                exteriorFinish == null ||
+                interiorFinish == null ||
+                exteriorGauge == null ||
+                interiorGauge == null)
+            {
+                tracingService.Trace("Quote Product pricing skipped because required " + "pricing attributes are missing.");
+
+                return;
+            }
+
+            OrganizationRequest pricingRequest = new OrganizationRequest("tbs_FalkCustomAPIQuoteProductPricingCalculation");
+
+            pricingRequest["Target"] = new EntityReference("quotedetail", clonedQuoteProductId);
+
+            pricingRequest["Product"] = productRef;
+            pricingRequest["PanelThickness"] = panelThickness;
+            pricingRequest["PriceLevelTier"] = priceLevelTier;
+            pricingRequest["ExteriorFinish"] = exteriorFinish;
+            pricingRequest["InteriorFinish"] = interiorFinish;
+            pricingRequest["ExteriorGauge"] = exteriorGauge;
+            pricingRequest["InteriorGauge"] = interiorGauge;
+
+            if (exteriorColor != null)
+            {
+                pricingRequest["ExteriorColor"] = exteriorColor;
+            }
+
+            if (interiorColor != null)
+            {
+                pricingRequest["InteriorColor"] = interiorColor;
+            }
+
+            if (exteriorColorCategory != null)
+            {
+                pricingRequest["QuoteExteriorColorCategory"] = exteriorColorCategory.Value;
+            }
+
+            if (interiorColorCategory != null)
+            {
+                pricingRequest["QuoteInteriorColorCategory"] = interiorColorCategory.Value;
+            }
+
+            if (interiorEmboss != null)
+            {
+                pricingRequest["InteriorEmboss"] = interiorEmboss.Value;
+            }
+
+            if (exteriorEmboss != null)
+            {
+                pricingRequest["ExteriorEmboss"] = exteriorEmboss.Value;
+            }
+
+            service.Execute(pricingRequest);
         }
         private EntityReference GetInputRef(string parameterName, bool required = true)
         {

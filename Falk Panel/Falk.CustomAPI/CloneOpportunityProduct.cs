@@ -60,6 +60,13 @@ namespace Falk.CustomAPI
                 OppProduct["skippricecalculation"] = new OptionSetValue(0);
                 service.Update(OppProduct);
 
+                if (newOpportunityId.HasValue)
+                {
+                    tracingService.Trace("Executing pricing for full Opportunity clone.");
+
+                    CalculateClonedProductPricing(ClonedOppProduct);
+                }
+
                 context.OutputParameters["ClonedOpportunityProductId"] = ClonedOppProduct;
             }
             catch (Exception ex)
@@ -179,7 +186,109 @@ namespace Falk.CustomAPI
                 service.Create(newOppTrim);
             }
         }
+        private void CalculateClonedProductPricing(Guid clonedProductId)
+        {
+            tracingService.Trace("Starting pricing calculation: " + clonedProductId);
 
+            Entity product = service.Retrieve("opportunityproduct", clonedProductId, new ColumnSet(
+                        "isproductoverridden",
+                        "productid",
+                        "tbs_panelthickness",
+                        "tbs_priceleveltier",
+                        "tbs_exteriorfinish",
+                        "tbs_interiorfinish",
+                        "tbs_exteriorgauge",
+                        "tbs_interiorgauge",
+                        "tbs_exteriorcolor",
+                        "tbs_interiorcolor",
+                        "tbs_exteriorcolorcategory",
+                        "tbs_interiorcolorcategory",
+                        "tbs_exterioremboss",
+                        "tbs_interioremboss"
+                    ));
+
+            bool isWriteInProduct = product.GetAttributeValue<bool>("isproductoverridden");
+
+            if (isWriteInProduct)
+            {
+                tracingService.Trace("Write-In Product detected. " + "Skipping custom pricing calculation.");
+
+                return;
+            }
+
+            EntityReference productRef = product.GetAttributeValue<EntityReference>("productid");
+            EntityReference panelThickness = product.GetAttributeValue<EntityReference>("tbs_panelthickness");
+            EntityReference priceLevelTier = product.GetAttributeValue<EntityReference>("tbs_priceleveltier");
+            EntityReference exteriorFinish = product.GetAttributeValue<EntityReference>("tbs_exteriorfinish");
+            EntityReference interiorFinish = product.GetAttributeValue<EntityReference>("tbs_interiorfinish");
+            EntityReference exteriorGauge = product.GetAttributeValue<EntityReference>("tbs_exteriorgauge");
+            EntityReference interiorGauge = product.GetAttributeValue<EntityReference>("tbs_interiorgauge");
+            EntityReference exteriorColor = product.GetAttributeValue<EntityReference>("tbs_exteriorcolor");
+            EntityReference interiorColor = product.GetAttributeValue<EntityReference>("tbs_interiorcolor");
+            OptionSetValue exteriorColorCategory = product.GetAttributeValue<OptionSetValue>("tbs_exteriorcolorcategory");
+            OptionSetValue interiorColorCategory = product.GetAttributeValue<OptionSetValue>("tbs_interiorcolorcategory");
+            OptionSetValue exteriorEmboss = product.GetAttributeValue<OptionSetValue>("tbs_exterioremboss");
+            OptionSetValue interiorEmboss = product.GetAttributeValue<OptionSetValue>("tbs_interioremboss");
+
+            if (productRef == null ||
+                panelThickness == null ||
+                priceLevelTier == null ||
+                exteriorFinish == null ||
+                interiorFinish == null ||
+                exteriorGauge == null ||
+                interiorGauge == null)
+            {
+                throw new InvalidPluginExecutionException("Cannot calculate pricing because one or more " + "required pricing attributes are missing.");
+            }
+
+            OrganizationRequest pricingRequest = new OrganizationRequest("tbs_FalkCustomAPIOpportunityProductPricingCalculation");
+
+            // Bound Custom API target
+            pricingRequest["Target"] = new EntityReference("opportunityproduct", clonedProductId);
+
+            pricingRequest["Product"] = productRef;
+            pricingRequest["PanelThickness"] = panelThickness;
+            pricingRequest["PriceLevelTier"] = priceLevelTier;
+
+            pricingRequest["ExteriorFinish"] = exteriorFinish;
+            pricingRequest["InteriorFinish"] = interiorFinish;
+
+            pricingRequest["ExteriorGauge"] = exteriorGauge;
+            pricingRequest["InteriorGauge"] = interiorGauge;
+
+            if (exteriorColor != null)
+                pricingRequest["ExteriorColor"] = exteriorColor;
+
+            if (interiorColor != null)
+                pricingRequest["InteriorColor"] = interiorColor;
+
+            // Choice values
+            if (exteriorColorCategory != null)
+            {
+                pricingRequest["ExteriorColorCategory"] = exteriorColorCategory.Value;
+            }
+
+            if (interiorColorCategory != null)
+            {
+                pricingRequest["InteriorColorCategory"] = interiorColorCategory.Value;
+            }
+
+            if (exteriorEmboss != null)
+            {
+                pricingRequest["ExteriorEmboss"] = exteriorEmboss.Value;
+            }
+
+            if (interiorEmboss != null)
+            {
+                pricingRequest["InteriorEmboss"] = interiorEmboss.Value;
+            }
+
+            //tracingService.Trace("Executing pricing Custom API.");
+
+            service.Execute(pricingRequest);
+
+            //tracingService.Trace("Pricing calculation completed: " + clonedProductId);
+        }
         private Guid? GetOptionalGuid(string parameterName)
         {
             if (!context.InputParameters.Contains(parameterName) || context.InputParameters[parameterName] == null)
