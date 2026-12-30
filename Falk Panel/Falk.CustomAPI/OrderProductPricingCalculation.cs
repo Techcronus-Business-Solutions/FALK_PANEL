@@ -45,7 +45,7 @@ namespace Falk.CustomAPI
                 var orderProduct = GetInputRef("Target");
 
                 // get tracsaction currency from order product
-                Entity orderProductEntity = service.Retrieve("salesorderdetail", orderProduct.Id, new ColumnSet("transactioncurrencyid"));
+                Entity orderProductEntity = service.Retrieve("salesorderdetail", orderProduct.Id, new ColumnSet("transactioncurrencyid", "salesorderid"));
                 var transactionCurrency = GetCurrencyExchangeRate(service, orderProductEntity.GetAttributeValue<EntityReference>("transactioncurrencyid"));
 
                 string interiorCategoryText = GetColorCategoryText(interiorColorCategory);
@@ -169,7 +169,7 @@ namespace Falk.CustomAPI
                     return;
                 }
 
-                decimal calculatedPrice = (basePriceMoney.Value * multiplier) / 100m;
+                decimal calculatedPrice = (basePriceMoney.Value * multiplier * transactionCurrency.exchangeRate) / 100m;
                 #endregion
 
                 #region Save Record In Order Product
@@ -194,7 +194,7 @@ namespace Falk.CustomAPI
                 // --- Territory & Product Markup Calculation ---
                 try
                 {
-                    EntityReference orderRef = salesorderdetail.GetAttributeValue<EntityReference>("salesorderid");
+                    EntityReference orderRef = orderProductEntity.GetAttributeValue<EntityReference>("salesorderid");
                     if (orderRef != null && product != null)
                     {
                         string region = GetTerritoryRegion(orderRef.Id);
@@ -253,18 +253,19 @@ namespace Falk.CustomAPI
                 tracingService.Trace(sqft.ToString());
 
                 decimal upcharge = 0;
+                decimal fx = transactionCurrency.exchangeRate;
 
                 if (sqft > 0)
                 {
                     if (sqft < 1000)
                     {
-                        tracingService.Trace($"Calculating upcharge for sqft < 1000");
-                        upcharge = (finalUsPrice * 0.10m) + (1200m / sqft);
-                        tracingService.Trace($"Upcharge Calculation: (finalUsPrice * 0.10) + (1200 / sqft) = ({finalUsPrice} * 0.10) + (1200 / {sqft}) = {upcharge}");
+                        upcharge = (finalUsPrice * 0.10m) + ((1200m * fx) / sqft);
+                        tracingService.Trace($"Upcharge (<1000): ({finalUsPrice} * 0.10) + ((1200 * {fx}) / {sqft}) = {upcharge}");
                     }
                     else if (sqft < 3500)
                     {
-                        upcharge = (finalUsPrice * 0.10m) + (750m / sqft);
+                        upcharge = (finalUsPrice * 0.10m) + ((750m * fx) / sqft);
+                        tracingService.Trace($"Upcharge (<3500): ({finalUsPrice} * 0.10) + ((750 * {fx}) / {sqft}) = {upcharge}");
                     }
                 }
                 decimal finalUpcharge = roundValues(upcharge);

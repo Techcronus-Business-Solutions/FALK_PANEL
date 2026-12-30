@@ -38,6 +38,7 @@ namespace Falk_Plugins.Pricing_Master
                     Entity targetEntity = (Entity)context.InputParameters[CONST_TARGETENTITY];
                     if (targetEntity.LogicalName == "opportunityproduct")
                     {
+
                         // ---------------- CREATE ----------------
                         if (context.MessageName == CONST_CREATE)
                         {
@@ -64,7 +65,8 @@ namespace Falk_Plugins.Pricing_Master
                                     tracingService.Trace("PanelType=" + (panelType == null ? "NULL" : panelType.Id.ToString()));
                                     tracingService.Trace("CurrencyRef=" + (currencyref == null ? "NULL" : currencyref.Id.ToString()));
 
-                                    Currency currency = GetCurrencyExchangeRate(service, currencyref);
+                                    //Currency currency = GetCurrencyExchangeRate(service, currencyref);
+                                    Currency currency = currencyref != null ? GetCurrencyExchangeRate(service, currencyref) : null;
 
                                     CreatePanelAccessories(service, targetEntity.Id, panelType, panelThickness, currency);
                                     tracingService.Trace("Panel Accessories created");
@@ -128,7 +130,7 @@ namespace Falk_Plugins.Pricing_Master
                                     ? targetEntity.GetAttributeValue<EntityReference>("transactioncurrencyid")
                                     : (PreImage.Contains("transactioncurrencyid") ? PreImage.GetAttributeValue<EntityReference>("transactioncurrencyid") : null);
                                 tracingService.Trace("Currency ref = " + (currencyref != null ? currencyref.Id.ToString() : "null"));
-                                Currency currency = GetCurrencyExchangeRate(service, currencyref);
+                                Currency currency = currencyref != null ? GetCurrencyExchangeRate(service, currencyref) : null;
 
                                 DeleteOppAssociatedRecords(oppProductId);
                                 tracingService.Trace("delete");
@@ -270,12 +272,31 @@ namespace Falk_Plugins.Pricing_Master
         {
             try
             {
+                Entity oppForCurrency = service.Retrieve("opportunityproduct", opportunityProductId,
+                    new ColumnSet("transactioncurrencyid", "opportunityid"));
+
+                EntityReference curRef = oppForCurrency.GetAttributeValue<EntityReference>("transactioncurrencyid");
+
+                if (curRef == null)
+                {
+                    EntityReference oppRef = oppForCurrency.GetAttributeValue<EntityReference>("opportunityid");
+                    if (oppRef != null)
+                    {
+                        Entity opp = service.Retrieve("opportunity", oppRef.Id, new ColumnSet("transactioncurrencyid"));
+                        curRef = opp.GetAttributeValue<EntityReference>("transactioncurrencyid");
+                    }
+                }
+
+                if (curRef != null)
+                    currencyIsoCode = GetCurrencyExchangeRate(service, curRef);
+
+                tracingService.Trace($"Currency: {currencyIsoCode?.isoCode}, Rate: {currencyIsoCode?.exchangeRate}");
                 #region List Accessories
                 QueryExpression query = new QueryExpression("tbs_accessory");
                 query.ColumnSet.AddColumns("tbs_accessoryid", "tbs_salesid");
                 LinkEntity pricing = query.AddLink("tbs_accessorypricing", "tbs_accessorypricing", "tbs_accessorypricingid");
                 pricing.EntityAlias = "pricing";
-                pricing.Columns.AddColumns("tbs_price", "tbs_unit", "tbs_canadacustomermargin", "tbs_finish");
+                pricing.Columns.AddColumns("tbs_price", "tbs_unit", "tbs_canadacustomermargin", "tbs_finish", "tbs_canadacustomerprice");
                 LinkEntity thickness = query.AddLink("tbs_accessory_tbs_thickness", "tbs_accessoryid", "tbs_accessoryid");
                 thickness.EntityAlias = "thickness";
                 thickness.LinkCriteria.AddCondition("tbs_thicknessid", ConditionOperator.Equal, panelThickness.Id);
@@ -419,18 +440,57 @@ namespace Falk_Plugins.Pricing_Master
                     panelAccessory["tbs_salesid"] = BuildAccessorySalesId(partNumber, colorCode);
                     tracingService.Trace("Sales ID=" + panelAccessory["tbs_salesid"]);
 
-                    decimal currencyMultiplier = 1;
+                    //decimal currencyMultiplier = 1;
 
-                    if (currencyIsoCode != null && currencyIsoCode.isoCode == "CAD" && accessory.Contains("pricing.tbs_canadacustomermargin"))
-                    {
-                        currencyMultiplier = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_canadacustomermargin")?.Value as decimal? ?? 1;
-                    }
+                    //if (currencyIsoCode != null && currencyIsoCode.isoCode == "CAD" && accessory.Contains("pricing.tbs_canadacustomermargin"))
+                    //{
+                    //    currencyMultiplier = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_canadacustomermargin")?.Value as decimal? ?? 1;
+                    //}
 
                     panelAccessory["tbs_unit"] = unit;
 
-                    if (price != null)
+                    //if (price != null)
+                    //{
+                    //    panelAccessory["tbs_unitprice"] = new Money(currencyIsoCode.exchangeRate * price.Value * currencyMultiplier * multiplier / 100m);
+                    //}
+
+                    //decimal rate = currencyIsoCode?.exchangeRate ?? 1m;
+
+                    //if (price != null)
+                    //{
+                    //    decimal unitPrice = price.Value * rate * multiplier / 100m;
+                    //    panelAccessory["tbs_unitprice"] = new Money(unitPrice);
+                    //    tracingService.Trace($"Unit price: price={price.Value}, rate={rate}, tier={multiplier} => {unitPrice}");
+                    //}
+                    var cadPrice = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_canadacustomerprice")?.Value as Money;
+                    decimal? cadMargin = accessory.GetAttributeValue<AliasedValue>("pricing.tbs_canadacustomermargin")?.Value as decimal?;
+
+                    bool isCad = currencyIsoCode != null &&
+                                 string.Equals(currencyIsoCode.isoCode, "CAD", StringComparison.OrdinalIgnoreCase);
+
+                    decimal? basePrice = null;
+
+                    if (isCad)
                     {
-                        panelAccessory["tbs_unitprice"] = new Money(currencyIsoCode.exchangeRate * price.Value * currencyMultiplier * multiplier / 100m);
+                        // CAD price list: the margin IS the conversion, so no exchange rate
+                        if (cadPrice != null)
+                            basePrice = cadPrice.Value;
+                        else if (price != null && cadMargin.HasValue)
+                            basePrice = price.Value * cadMargin.Value;
+                        else if (price != null)
+                            basePrice = price.Value * currencyIsoCode.exchangeRate;
+                    }
+                    else if (price != null)
+                    {
+                        decimal rate = currencyIsoCode?.exchangeRate ?? 1m;
+                        basePrice = price.Value * rate;
+                    }
+
+                    if (basePrice.HasValue)
+                    {
+                        decimal unitPrice = basePrice.Value * multiplier / 100m;
+                        panelAccessory["tbs_unitprice"] = new Money(unitPrice);
+                        tracingService.Trace($"Unit price: isCad={isCad}, price={price?.Value}, cadPrice={cadPrice?.Value}, margin={cadMargin}, tier={multiplier} => {unitPrice}");
                     }
 
                     Guid panelAccesId = service.Create(panelAccessory);

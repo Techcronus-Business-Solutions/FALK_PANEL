@@ -29,7 +29,7 @@ namespace Falk.CustomAPI
 
         private const bool ReactivateInactiveProducts = true;
 
-         private static readonly HashSet<string> ExcludedAttributes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        private static readonly HashSet<string> ExcludedAttributes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             // system fields
             "opportunityid",
@@ -47,21 +47,25 @@ namespace Falk.CustomAPI
             "timezoneruleversionnumber",
             "utcconversiontimezonecode",
 
+            "ownerid",
+            "owninguser",
+            "owningteam",
+            "owningbusinessunit",
+ 
             // status fields - the clone must always start as Open
             "statecode",
             "statuscode",
-
+ 
             // close-related fields (populated when an opportunity is Won/Lost)
             "actualrevenue",
             "actualclosedate",
             "closeprobability",
-
+ 
             // business process flow fields
             "stageid",
             "processid",
             "traversedpath"
         };
-
 
 
 
@@ -83,6 +87,8 @@ namespace Falk.CustomAPI
                 tracingService.Trace("Opportunity Id = " + oppRef.Id);
 
                 Guid newOpportunityId = CloneOpportunityRecord(oppRef.Id);
+
+                InitializeClonedOpportunityBPF(oppRef.Id, newOpportunityId);
 
                 CloneOpportunityProducts(oppRef.Id, newOpportunityId);
 
@@ -106,33 +112,33 @@ namespace Falk.CustomAPI
             string sourceStatus = sourceState == StateWon ? "Won"
                                 : sourceState == StateLost ? "Lost"
                                 : "Open";
-             tracingService.Trace($"Source opportunity status : {sourceStatus}");
+            tracingService.Trace($"Source opportunity status : {sourceStatus}");
 
             Entity newOpp = new Entity("opportunity");
 
             foreach (var attribute in oldOpp.Attributes)
             {
-                   string key = attribute.Key;
+                string key = attribute.Key;
 
                 //if (attribute.Key == "opportunityid")
-                if (ExcludedAttributes.Contains(key))  
+                if (ExcludedAttributes.Contains(key))
                     continue;
 
                 //switch (attribute.Key.ToLower())
                 //{
-                  //  case "opportunityid":
-                   // case "createdon":
-                    //case "createdby":
-                   // case "modifiedon":
-                   // case "modifiedby":
-                    // case "createdbyyominame":
-                   // case "modifiedbyyominame":
-                    //case "versionnumber":
-                    // case "importsequencenumber":
-                   // case "overriddencreatedon":
-                   // case "timezoneruleversionnumber":
-                    //case "utcconversiontimezonecode":
-                      //  continue;
+                //  case "opportunityid":
+                // case "createdon":
+                //case "createdby":
+                // case "modifiedon":
+                // case "modifiedby":
+                // case "createdbyyominame":
+                // case "modifiedbyyominame":
+                //case "versionnumber":
+                // case "importsequencenumber":
+                // case "overriddencreatedon":
+                // case "timezoneruleversionnumber":
+                //case "utcconversiontimezonecode":
+                //  continue;
                 //}
 
                 if (key.EndsWith("_base", StringComparison.OrdinalIgnoreCase))
@@ -145,6 +151,7 @@ namespace Falk.CustomAPI
                 newOpp["name"] = oldOpp.GetAttributeValue<string>("name") + " - Copy";
             }
 
+            newOpp["ownerid"] = new EntityReference("systemuser", context.InitiatingUserId);
             //Guid newOpportunityId = service.Create(newOpp);
 
             //return newOpportunityId;
@@ -154,11 +161,138 @@ namespace Falk.CustomAPI
             CreateResponse createResponse = (CreateResponse)service.Execute(createRequest);
             return createResponse.id;
         }
+        private void InitializeClonedOpportunityBPF(Guid oldOpportunityId, Guid newOpportunityId)
+        {
+            tracingService.Trace("Initializing BPF for cloned Opportunity: " + newOpportunityId);
+
+            const string bpfEntity = "tbs_saleslifecycleprocess";
+            const string opportunityLookup = "bpf_opportunityid";
+
+            QueryExpression sourceQuery = new QueryExpression(bpfEntity);
+
+            sourceQuery.ColumnSet = new ColumnSet("processid", "activestageid", "traversedpath", opportunityLookup);
+
+            sourceQuery.Criteria.AddCondition(opportunityLookup, ConditionOperator.Equal, oldOpportunityId);
+
+            Entity sourceBpf = service.RetrieveMultiple(sourceQuery).Entities.FirstOrDefault();
+
+            if (sourceBpf == null)
+            {
+                throw new InvalidPluginExecutionException("Sales Lifecycle Process not found on original Opportunity.");
+            }
+
+            EntityReference processRef =
+        sourceBpf.GetAttributeValue<EntityReference>("processid");
+
+            if (processRef == null)
+            {
+                throw new InvalidPluginExecutionException(
+                    "Sales Lifecycle Process definition not found.");
+            }
+
+            // STEP 2: Retrieve process stages
+            QueryExpression stageQuery =
+                new QueryExpression("processstage");
+
+            stageQuery.ColumnSet = new ColumnSet(
+                "processstageid",
+                "stagename",
+                "processid"
+            );
+
+            stageQuery.Criteria.AddCondition(
+                "processid",
+                ConditionOperator.Equal,
+                processRef.Id);
+
+            EntityCollection stages =
+                service.RetrieveMultiple(stageQuery);
+
+            Entity initialStage =
+                stages.Entities.FirstOrDefault(
+                    x => x.GetAttributeValue<string>("stagename") == "Initial");
+
+            Entity budgetQuoteStage =
+                stages.Entities.FirstOrDefault(
+                    x => x.GetAttributeValue<string>("stagename") == "Budget Quote");
+
+            if (initialStage == null || budgetQuoteStage == null)
+            {
+                throw new InvalidPluginExecutionException(
+                    "Initial or Budget Quote stage not found.");
+            }
+
+            Guid initialStageId = initialStage.Id;
+            Guid budgetQuoteStageId = budgetQuoteStage.Id;
+
+            // STEP 3: Check existing BPF instance
+            QueryExpression newBpfQuery =
+                new QueryExpression(bpfEntity);
+
+            newBpfQuery.ColumnSet = new ColumnSet(
+                "activestageid",
+                "traversedpath",
+                "processid"
+            );
+
+            newBpfQuery.Criteria.AddCondition(
+                opportunityLookup,
+                ConditionOperator.Equal,
+                newOpportunityId);
+
+            Entity existingBpf =
+                service.RetrieveMultiple(newBpfQuery)
+                       .Entities
+                       .FirstOrDefault();
+
+            // STEP 4: Create BPF instance if missing
+            if (existingBpf == null)
+            {
+                tracingService.Trace(
+                    "No BPF found. Creating Sales Lifecycle Process.");
+
+                Entity newBpf = new Entity(bpfEntity);
+
+                newBpf[opportunityLookup] =
+                    new EntityReference(
+                        "opportunity",
+                        newOpportunityId);
+
+                newBpf["processid"] = processRef;
+
+                newBpf["activestageid"] =
+                    new EntityReference(
+                        "processstage",
+                        initialStageId);
+
+                Guid newBpfId = service.Create(newBpf);
+
+                tracingService.Trace(
+                    "BPF Created: " + newBpfId);
+
+                existingBpf = new Entity(bpfEntity, newBpfId);
+            }
+
+            // STEP 5: Move BPF to Budget Quote
+            Entity bpfUpdate =
+                new Entity(bpfEntity, existingBpf.Id);
+
+            bpfUpdate["activestageid"] =
+                new EntityReference(
+                    "processstage",
+                    budgetQuoteStageId);
+
+            bpfUpdate["traversedpath"] =
+                initialStageId.ToString() + "," +
+                budgetQuoteStageId.ToString();
+
+            service.Update(bpfUpdate);
+        }
         private void CloneOpportunityProducts(Guid oldOpportunityId, Guid newOpportunityId)
         {
             QueryExpression qe = new QueryExpression("opportunityproduct");
 
-            qe.ColumnSet = new ColumnSet("opportunityproductid","productid","productname");
+            qe.ColumnSet = new ColumnSet("opportunityproductid", "productid", "productname");
 
             qe.Criteria.AddCondition("opportunityid", ConditionOperator.Equal, oldOpportunityId);
 
@@ -168,12 +302,13 @@ namespace Falk.CustomAPI
 
             Dictionary<Guid, Entity> reactivated = new Dictionary<Guid, Entity>();
 
-            try { 
-            foreach (Entity product in products.Entities)
+            try
             {
-                EntityReference productRef = product.GetAttributeValue<EntityReference>("productid");
+                foreach (Entity product in products.Entities)
+                {
+                    EntityReference productRef = product.GetAttributeValue<EntityReference>("productid");
 
-                if (productRef != null)
+                    if (productRef != null)
                     {
                         string productName = product.GetAttributeValue<string>("productname") ?? productRef.Id.ToString();
 
@@ -181,24 +316,24 @@ namespace Falk.CustomAPI
                     }
 
 
-                OrganizationRequest request = new OrganizationRequest("tbs_CloneOpportunityProduct");
+                    OrganizationRequest request = new OrganizationRequest("tbs_CloneOpportunityProduct");
 
-                request["Target"] = new EntityReference("opportunityproduct", product.Id);
-                                    request["NewOpportunityId"] = newOpportunityId;
+                    request["Target"] = new EntityReference("opportunityproduct", product.Id);
+                    request["NewOpportunityId"] = newOpportunityId;
 
 
-                OrganizationResponse response = service.Execute(request);
+                    OrganizationResponse response = service.Execute(request);
 
-                Guid clonedProductId = (Guid)response.Results["ClonedOpportunityProductId"];
+                    Guid clonedProductId = (Guid)response.Results["ClonedOpportunityProductId"];
 
-                Entity updateProduct = new Entity("opportunityproduct", clonedProductId);
+                    Entity updateProduct = new Entity("opportunityproduct", clonedProductId);
 
-                updateProduct["opportunityid"] = new EntityReference("opportunity", newOpportunityId);
+                    updateProduct["opportunityid"] = new EntityReference("opportunity", newOpportunityId);
 
-                service.Update(updateProduct);
+                    service.Update(updateProduct);
 
-                tracingService.Trace($"Cloned Product : {clonedProductId}");
-            }
+                    tracingService.Trace($"Cloned Product : {clonedProductId}");
+                }
             }
             finally
             {
@@ -255,7 +390,7 @@ namespace Falk.CustomAPI
             }
         }
 
-         private void SetProductState(Guid productId, int stateCode, int statusCode)
+        private void SetProductState(Guid productId, int stateCode, int statusCode)
         {
             SetStateRequest setState = new SetStateRequest
             {
@@ -266,7 +401,6 @@ namespace Falk.CustomAPI
 
             service.Execute(setState);
         }
-
 
 
         private EntityReference GetInputRef(string parameterName, bool required = true)
@@ -315,6 +449,5 @@ namespace Falk.CustomAPI
                 throw new InvalidPluginExecutionException("Failed to retrieve Tracing Service !");
             }
         }
-        
     }
 }
