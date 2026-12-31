@@ -23,7 +23,7 @@ namespace Falk_Plugins.Pricing_Master
         private IOrganizationServiceFactory factory { get; set; }
         private Entity targetEntity { get; set; }
         #endregion
-        
+
 
 
 
@@ -34,13 +34,13 @@ namespace Falk_Plugins.Pricing_Master
                 throw new ArgumentNullException(nameof(localcontext));
             }
             InitProperties(localcontext);
-             Entity traceTarget = context.InputParameters.Contains(CONST_TARGETENTITY) ? context.InputParameters[CONST_TARGETENTITY] as Entity : null;
-                    tracingService.Trace("FIRED | Msg={0} Stage={1} Depth={2} Entity={3} Fields={4}",
-                        context.MessageName,
-                        context.Stage,
-                        context.Depth,
-                        traceTarget != null ? traceTarget.LogicalName : "ref",
-                        traceTarget != null ? string.Join(",", traceTarget.Attributes.Keys) : "");
+            Entity traceTarget = context.InputParameters.Contains(CONST_TARGETENTITY) ? context.InputParameters[CONST_TARGETENTITY] as Entity : null;
+            tracingService.Trace("FIRED | Msg={0} Stage={1} Depth={2} Entity={3} Fields={4}",
+                context.MessageName,
+                context.Stage,
+                context.Depth,
+                traceTarget != null ? traceTarget.LogicalName : "ref",
+                traceTarget != null ? string.Join(",", traceTarget.Attributes.Keys) : "");
 
             try
             {
@@ -135,22 +135,30 @@ namespace Falk_Plugins.Pricing_Master
                             if (targetEntity.Contains("tbs_totalfilteredsqft") || targetEntity.Contains("tbs_weathertightwarranty"))
                             {
                                 bool warranty = targetEntity.Contains("tbs_weathertightwarranty") ? GetBoolAttributeValue(targetEntity, "tbs_weathertightwarranty") : GetBoolAttributeValue(PreImage, "tbs_weathertightwarranty");
-                                if (warranty)
-                                {
-                                    if (totalFilteredSQFT != null && totalFilteredSQFT > 0)
-                                    {
-                                        targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000);
-                                    }
-                                    else
-                                    {
-                                        targetEntity["tbs_roofwarrantyprice"] = null;
-                                    }
-                                }
-                                else
-                                {
-                                    targetEntity["tbs_roofwarrantyprice"] = null;
-                                    
-                                 }
+                                //if (warranty)
+                                //{
+                                //  if (totalFilteredSQFT != null && totalFilteredSQFT > 0)
+                                //{
+                                //   targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000);
+                                //}
+                                //else
+                                //{
+                                // targetEntity["tbs_roofwarrantyprice"] = null;
+                                //}
+                                //}
+                                //else
+                                //{
+                                // targetEntity["tbs_roofwarrantyprice"] = null;
+
+                                //}
+
+                                Money warrantyPrice = warranty
+                                ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
+                                   : null;
+
+                                targetEntity["tbs_roofwarrantyprice"] = warrantyPrice;
+
+
                                 SyncOpportunityProductRowSafe(
                                                     targetEntity.Id,
                                                     warranty,
@@ -200,9 +208,13 @@ namespace Falk_Plugins.Pricing_Master
                             Money stampedPrice = stamped
                                 ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
                                 : null;
-                            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
-                                ? new Money(totalFilteredSQFT * 0.3m + 10000)
-                                : null;
+                            //Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+                            //? new Money(totalFilteredSQFT * 0.3m + 10000)
+                            //: null;
+
+                            Money warrantyPrice = warranty
+                             ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
+                             : null;
 
                             Entity upd = new Entity("opportunity", targetEntity.Id);
                             upd["tbs_shopdrawingsprice"] = shopPrice;
@@ -227,57 +239,57 @@ namespace Falk_Plugins.Pricing_Master
                             try
 
                             {
-                                  if (!context.PreEntityImages.Contains("PreImage"))
-                                           {
-                                                tracingService.Trace("PreImage not found.");
-                                                    return;
-                                            }
+                                if (!context.PreEntityImages.Contains("PreImage"))
+                                {
+                                    tracingService.Trace("PreImage not found.");
+                                    return;
+                                }
 
 
                                 //if (targetEntity.Contains("quantity"))
                                 //{
                                 Entity PreImage = context.PreEntityImages["PreImage"];
 
-                                
-                                EntityReference oppRef =PreImage.GetAttributeValue<EntityReference>("opportunityid");
-                                                            
+
+                                EntityReference oppRef = PreImage.GetAttributeValue<EntityReference>("opportunityid");
+
                                 Guid oppId = oppRef.Id;
 
                                 bool isWriteIn = PreImage.GetAttributeValue<bool?>("isproductoverridden") ?? false;
                                 String rowName = (PreImage.GetAttributeValue<string>("productdescription") ?? "").Trim();
-                                bool isShopDrawingsRow = isWriteIn && string.Equals(rowName, ShopDrawingsRowName,StringComparison.OrdinalIgnoreCase); 
+                                bool isShopDrawingsRow = isWriteIn && string.Equals(rowName, ShopDrawingsRowName, StringComparison.OrdinalIgnoreCase);
 
-                                 bool isStampedSealedRow =
-                                    isWriteIn &&
-                                    string.Equals(
-                                        rowName,
-                                        StampedSealedDrawingsRowName,
-                                        StringComparison.OrdinalIgnoreCase);
+                                bool isStampedSealedRow =
+                                   isWriteIn &&
+                                   string.Equals(
+                                       rowName,
+                                       StampedSealedDrawingsRowName,
+                                       StringComparison.OrdinalIgnoreCase);
 
-                                 bool isRoofWarrantyRow =
-                                    isWriteIn &&
-                                    string.Equals(
-                                        rowName,
-                                        RoofWarrantyRowName,
-                                        StringComparison.OrdinalIgnoreCase);
-                                                                                    
+                                bool isRoofWarrantyRow =
+                                   isWriteIn &&
+                                   string.Equals(
+                                       rowName,
+                                       RoofWarrantyRowName,
+                                       StringComparison.OrdinalIgnoreCase);
+
                                 int totalSQFT = GetTotalSQFTFromOppProducts(oppId);
                                 int totalFilteredSQFT = GetFilteredSQFTFromOppProducts(oppId);
 
-                                            Entity updateOpp = new Entity("opportunity", oppId);
+                                Entity updateOpp = new Entity("opportunity", oppId);
 
                                 updateOpp["tbs_totalsqft"] = totalSQFT;
                                 updateOpp["tbs_totalfilteredsqft"] = totalFilteredSQFT;
 
                                 if (isShopDrawingsRow)
-                                        {
-                                            updateOpp["tbs_shopdrawings"] = false;
-                                            updateOpp["tbs_shopdrawingsprice"] = null;
+                                {
+                                    updateOpp["tbs_shopdrawings"] = false;
+                                    updateOpp["tbs_shopdrawingsprice"] = null;
 
-                                            tracingService.Trace(
-                                                "Manual Shop Drawings deletion detected. " +
-                                                "Toggle set to No and price cleared.");
-                                        }
+                                    tracingService.Trace(
+                                        "Manual Shop Drawings deletion detected. " +
+                                        "Toggle set to No and price cleared.");
+                                }
 
                                 if (isStampedSealedRow)
                                 {
@@ -296,29 +308,29 @@ namespace Falk_Plugins.Pricing_Master
                                     tracingService.Trace(
                                         "Manual Weather Tight Warranty deletion detected. Toggle set to No and price cleared.");
                                 }
-                                    service.Update(updateOpp);
+                                service.Update(updateOpp);
 
-                                
-                                
-                            
 
-                                
-                               // if (isWriteIn && string.Equals(rowName, ShopDrawingsRowName, StringComparison.OrdinalIgnoreCase))
-                                    //{
-                                        // skip if the opportunity itself is being deleted (cascade delete)
-                                       // QueryExpression exists = new QueryExpression("opportunity");
-                                      // Entity updateOpportunity = new Entity("opportunity", oppId);
-                                       // updateOpportunity["tbs_shopdrawings"] = false;
-                                        //updateOpportunity["tbs_shopdrawingsprice"] = null;
 
-                                            //service.Update(updateOpportunity);
-                                    
-                                  //tracingService.Trace(
-                                    //"Manual Shop Drawings deletion detected. " +
-                                   // "Shop Drawings toggle and price reset.");
-                                       
-                                  //  }
-                                 //return;
+
+
+
+                                // if (isWriteIn && string.Equals(rowName, ShopDrawingsRowName, StringComparison.OrdinalIgnoreCase))
+                                //{
+                                // skip if the opportunity itself is being deleted (cascade delete)
+                                // QueryExpression exists = new QueryExpression("opportunity");
+                                // Entity updateOpportunity = new Entity("opportunity", oppId);
+                                // updateOpportunity["tbs_shopdrawings"] = false;
+                                //updateOpportunity["tbs_shopdrawingsprice"] = null;
+
+                                //service.Update(updateOpportunity);
+
+                                //tracingService.Trace(
+                                //"Manual Shop Drawings deletion detected. " +
+                                // "Shop Drawings toggle and price reset.");
+
+                                //  }
+                                //return;
 
                                 //int totalSQFT = GetTotalSQFTFromOppProducts(oppId);
                                 //int totalFilteredSQFT = GetFilteredSQFTFromOppProducts(oppId);
@@ -326,27 +338,27 @@ namespace Falk_Plugins.Pricing_Master
 
 
                                 //Entity updateOpp = new Entity("opportunity");
-                               // updateOpp.Id = oppId;
+                                // updateOpp.Id = oppId;
                                 //updateOpp["tbs_totalsqft"] = totalSQFT;
                                 //updateOpp["tbs_totalfilteredsqft"] = totalFilteredSQFT;
 
-                                 //if (isShopDrawingsRow)
-                                        //{
-                                           // updateOpp["tbs_shopdrawings"] = false;      // toggle -> No
-                                           // updateOpp["tbs_shopdrawingsprice"] = null;  // price -> blank
-                                           // tracingService.Trace("Manual Shop Drawings deletion detected. Toggle set to No, price                       cleared.");
-                                        
+                                //if (isShopDrawingsRow)
+                                //{
+                                // updateOpp["tbs_shopdrawings"] = false;      // toggle -> No
+                                // updateOpp["tbs_shopdrawingsprice"] = null;  // price -> blank
+                                // tracingService.Trace("Manual Shop Drawings deletion detected. Toggle set to No, price                       cleared.");
+
 
                                 //service.Update(updateOpp);
-                                 
-                            } 
+
+                            }
                             catch (Exception ex)
                             {
                                 throw new InvalidPluginExecutionException(ex.Message);
                             }
-                        
-                    }
+
                         }
+                    }
                 }
             }
             catch (Exception ex)
@@ -431,6 +443,23 @@ namespace Falk_Plugins.Pricing_Master
             return Math.Ceiling(value / 50) * 50;
         }
 
+
+        private Money CalculateWarrantyPrice(int filteredSQFT, Currency currency)
+        {
+            if (filteredSQFT <= 0) return null;
+
+            decimal price = filteredSQFT * 0.3m + 10000m;
+
+            if (currency.isoCode == "CAD")
+            {
+                price *= currency.exchangeRate;
+            }
+
+            tracingService.Trace("Warranty | Currency={0} Rate={1} SQFT={2} Price={3}",
+                currency.isoCode, currency.exchangeRate, filteredSQFT, price);
+
+            return new Money(price);
+        }
         private void InitProperties(LocalPluginContext localcontext)
         {
             //// Obtain the execution context service from the LocalContext.
@@ -508,7 +537,7 @@ namespace Falk_Plugins.Pricing_Master
 
 
 
-       private List<Entity> GetShopDrawingsRows(Guid oppId)
+        private List<Entity> GetShopDrawingsRows(Guid oppId)
         {
             return GetOpportunityProductRows(oppId, ShopDrawingsRowName);
         }
@@ -557,7 +586,7 @@ namespace Falk_Plugins.Pricing_Master
         {
             decimal price = priceMoney != null ? priceMoney.Value : 0m;
             List<Entity> matches = GetShopDrawingsRows(oppId);
-                    tracingService.Trace("SYNC | shopDrawings={0} price={1} existingRows={2}", shopDrawings, price, matches.Count);
+            tracingService.Trace("SYNC | shopDrawings={0} price={1} existingRows={2}", shopDrawings, price, matches.Count);
 
             if (shopDrawings && price > 0)
             {
@@ -600,8 +629,8 @@ namespace Falk_Plugins.Pricing_Master
                     newProduct["tbs_sqftamount"] = new Money(price);
                     CreateBypassingCustomLogic(newProduct);
                     tracingService.Trace("Shop Drawings row created.");
-                
-                 }
+
+                }
                 else
                 {
                     Entity newProduct = new Entity("opportunityproduct");
@@ -727,9 +756,3 @@ namespace Falk_Plugins.Pricing_Master
 
     }
 }
-
-
-
-    
-
-

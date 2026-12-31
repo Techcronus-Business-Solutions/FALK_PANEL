@@ -68,7 +68,7 @@ namespace Falk_Plugins.Pricing_Master
                         }
 
                         // NEW: quote Create (e.g. Excel import) - PostOperation
-                        
+
                     }
                     else if (targetEntity.LogicalName == "quote" &&
                     context.MessageName == "Create" &&
@@ -266,30 +266,43 @@ namespace Falk_Plugins.Pricing_Master
 
                 SyncQuoteProductRowSafe(
                     targetEntity.Id,
-                    stampedSealed,  
+                    stampedSealed,
                     targetEntity.GetAttributeValue<Money>("tbs_stampedandsealedshopdrawingsprice"),
                     StampedSealedDrawingsRowName);
             }
 
             // ---------------- Roof Warranty ----------------
-            if (targetEntity.Contains("tbs_totalfilteredsqft") || targetEntity.Contains("tbs_weathertightwarranty"))
+            //if (targetEntity.Contains("tbs_totalfilteredsqft") || targetEntity.Contains("tbs_weathertightwarranty"))
+
+            if (targetEntity.Contains("transactioncurrencyid") ||
+            targetEntity.Contains("tbs_totalfilteredsqft") ||
+            targetEntity.Contains("tbs_weathertightwarranty"))
             {
                 bool warranty = GetToggle("tbs_weathertightwarranty", preImage);
-                if (warranty && totalFilteredSQFT > 0)
-                {
-                    targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000m);
-                }
-                else
-                {
-                    targetEntity["tbs_roofwarrantyprice"] = null;
-                }
+                Money warrantyPrice = warranty
+                    ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
+                    : null;
 
-                SyncQuoteProductRowSafe(
-                    targetEntity.Id,
-                    warranty,
-                    targetEntity.GetAttributeValue<Money>("tbs_roofwarrantyprice"),
-                    RoofWarrantyRowName);
+                targetEntity["tbs_roofwarrantyprice"] = warrantyPrice;
+                SyncQuoteProductRowSafe(targetEntity.Id, warranty, warrantyPrice, RoofWarrantyRowName);
             }
+            //{
+            //bool warranty = GetToggle("tbs_weathertightwarranty", preImage);
+            //if (warranty && totalFilteredSQFT > 0)
+            //{
+            //targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000m);
+            //}
+            //else
+            //{
+            // targetEntity["tbs_roofwarrantyprice"] = null;
+            //}
+
+            //SyncQuoteProductRowSafe(
+            // targetEntity.Id,
+            //warranty,
+            //targetEntity.GetAttributeValue<Money>("tbs_roofwarrantyprice"),
+            //RoofWarrantyRowName);
+            //}
 
             // ---------------- FM Approval / Buy American ----------------
             if (targetEntity.Contains("tbs_fmapproval"))
@@ -530,7 +543,7 @@ namespace Falk_Plugins.Pricing_Master
         }
         #endregion
 
-       
+
         private void HandleQuotePostCreate()
         {
 
@@ -572,8 +585,12 @@ namespace Falk_Plugins.Pricing_Master
             Money stampedPrice = stamped
                 ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
                 : null;
-            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
-                ? new Money(totalFilteredSQFT * 0.3m + 10000m)
+            //Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+            //? new Money(totalFilteredSQFT * 0.3m + 10000m)
+            //: null;
+
+            Money warrantyPrice = warranty
+               ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
                 : null;
 
             SyncQuoteProductRowSafe(targetEntity.Id, shopDrawings, shopPrice, ShopDrawingsRowName);
@@ -612,6 +629,22 @@ namespace Falk_Plugins.Pricing_Master
             return Math.Ceiling(value / 50) * 50;
         }
 
+        private Money CalculateWarrantyPrice(int filteredSQFT, Currency currency)
+        {
+            if (filteredSQFT <= 0) return null;
+
+            decimal price = filteredSQFT * 0.3m + 10000m;
+
+            if (currency.isoCode == "CAD")
+            {
+                price *= currency.exchangeRate;
+            }
+
+            tracingService.Trace("Warranty | Currency={0} Rate={1} SQFT={2} Price={3}",
+                currency.isoCode, currency.exchangeRate, filteredSQFT, price);
+
+            return new Money(price);
+        }
         private void InitProperties(LocalPluginContext localcontext)
         {
             context = localcontext.PluginExecutionContext;

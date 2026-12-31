@@ -451,9 +451,24 @@ namespace Falk_Plugins.Accessory_and_Trim
             #endregion
 
             #region Fetch Coating
-            Entity coating = service.Retrieve("tbs_coating", coatingRef.Id, new ColumnSet("tbs_name", "tbs_materialcost"));
-            decimal materialCostCWT = coating.Contains("tbs_materialcost") ? coating.GetAttributeValue<Money>("tbs_materialcost").Value : 0;
-            string coatingName = coating.Contains("tbs_name") ? coating.GetAttributeValue<string>("tbs_name") : string.Empty;
+            //Entity coating = service.Retrieve("tbs_coating", coatingRef.Id, new ColumnSet("tbs_name", "tbs_materialcost"));
+            //decimal materialCostCWT = coating.Contains("tbs_materialcost") ? coating.GetAttributeValue<Money>("tbs_materialcost").Value : 0;
+            //string coatingName = coating.Contains("tbs_name") ? coating.GetAttributeValue<string>("tbs_name") : string.Empty;
+
+            decimal materialCostCWT = 0m; string coatingName = string.Empty;
+
+            if (coatingRef != null)
+            {
+                Entity coating = service.Retrieve("tbs_coating", coatingRef.Id, new ColumnSet("tbs_name", "tbs_materialcost"));
+
+                materialCostCWT = coating.GetAttributeValue<Money>("tbs_materialcost")?.Value ?? 0m;
+
+                coatingName = coating.GetAttributeValue<string>("tbs_name") ?? string.Empty;
+            }
+            else
+            {
+                tracingService.Trace("Coating is not selected. Using Material Cost = 0.");
+            }
 
             tracingService.Trace("Fetch Coating Completed...");
             #endregion
@@ -486,6 +501,26 @@ namespace Falk_Plugins.Accessory_and_Trim
             #endregion
 
             #region Excel Variables
+            if (width <= 0)
+            {
+                panelTrim["tbs_unitprice"] = new Money(0);
+                return;
+            }
+
+            if (sheetWidth <= 0)
+            {
+                throw new InvalidPluginExecutionException("Custom Trim Settings: Sheet Width must be greater than zero.");
+            }
+
+            if (filmLength <= 0)
+            {
+                throw new InvalidPluginExecutionException("Custom Trim Settings: Film Length must be greater than zero.");
+            }
+
+            if (sharpeningFrequency <= 0)
+            {
+                throw new InvalidPluginExecutionException("Custom Trim Settings: Sharpening Frequency must be greater than zero.");
+            }
             decimal pcsPerSheet = Math.Floor(sheetWidth / width);
 
             if (pcsPerSheet <= 0)

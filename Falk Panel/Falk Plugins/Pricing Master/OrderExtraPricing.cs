@@ -135,31 +135,54 @@ namespace Falk_Plugins.Pricing_Master
                                     targetEntity.GetAttributeValue<Money>("tbs_stampedandsealedshopdrawingsprice"),
                                     StampedSealedDrawingsRowName);
                             }
-                            if (targetEntity.Contains("tbs_totalfilteredsqft") || targetEntity.Contains("tbs_weathertightwarranty"))
-                            {
-                                bool warranty = targetEntity.Contains("tbs_weathertightwarranty") ? GetBoolAttributeValue(targetEntity, "tbs_weathertightwarranty") : GetBoolAttributeValue(PreImage, "tbs_weathertightwarranty");
-                                if (warranty)
-                                {
-                                    if (totalFilteredSQFT != null && totalFilteredSQFT > 0)
-                                    {
-                                        targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000);
-                                    }
-                                    else
-                                    {
-                                        targetEntity["tbs_roofwarrantyprice"] = null;
-                                    }
-                                }
-                                else
-                                {
-                                    targetEntity["tbs_roofwarrantyprice"] = null;
-                                }
 
-                                SyncOrderProductRowSafe(
-                                    targetEntity.Id,
-                                    warranty,
-                                    targetEntity.GetAttributeValue<Money>("tbs_roofwarrantyprice"),
-                                    RoofWarrantyRowName);
+
+                            //if (targetEntity.Contains("tbs_totalfilteredsqft") || targetEntity.Contains("tbs_weathertightwarranty"))
+                            //{
+                            //bool warranty = targetEntity.Contains("tbs_weathertightwarranty") ? GetBoolAttributeValue(targetEntity, "tbs_weathertightwarranty") : GetBoolAttributeValue(PreImage, "tbs_weathertightwarranty");
+                            //if (warranty)
+                            //{
+                            //if (totalFilteredSQFT != null && totalFilteredSQFT > 0)
+                            //{
+                            // targetEntity["tbs_roofwarrantyprice"] = new Money(totalFilteredSQFT * 0.3m + 10000);
+                            //}
+                            //else
+                            //{
+                            //targetEntity["tbs_roofwarrantyprice"] = null;
+                            //}
+                            //}
+                            //else
+                            //{
+                            //targetEntity["tbs_roofwarrantyprice"] = null;
+                            // }
+
+                            //SyncOrderProductRowSafe(
+                            //targetEntity.Id,
+                            //warranty,
+                            //targetEntity.GetAttributeValue<Money>("tbs_roofwarrantyprice"),
+                            //RoofWarrantyRowName);
+                            //}
+
+                            if (targetEntity.Contains("transactioncurrencyid") ||
+                                targetEntity.Contains("tbs_totalfilteredsqft") ||
+                                targetEntity.Contains("tbs_weathertightwarranty"))
+                            {
+                                bool warranty = targetEntity.Contains("tbs_weathertightwarranty")
+                                    ? GetBoolAttributeValue(targetEntity, "tbs_weathertightwarranty")
+                                    : GetBoolAttributeValue(PreImage, "tbs_weathertightwarranty");
+
+                                Money warrantyPrice = warranty
+                                    ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
+                                    : null;
+
+                                targetEntity["tbs_roofwarrantyprice"] = warrantyPrice;
+                                SyncOrderProductRowSafe(targetEntity.Id, warranty, warrantyPrice, RoofWarrantyRowName);
                             }
+
+
+
+
+
                             if (targetEntity.Contains("tbs_fmapproval"))
                             {
                                 bool fmApproval = targetEntity.Contains("tbs_fmapproval") ? GetBoolAttributeValue(targetEntity, "tbs_fmapproval") : GetBoolAttributeValue(PreImage, "tbs_fmapproval");
@@ -168,6 +191,10 @@ namespace Falk_Plugins.Pricing_Master
                                     targetEntity["tbs_factorymutualspecifiedrequirementsprice"] = null;
                                 }
                             }
+
+
+
+
                             if (targetEntity.Contains("tbs_buyamerican"))
                             {
                                 bool buyAmerican = targetEntity.Contains("tbs_buyamerican") ? GetBoolAttributeValue(targetEntity, "tbs_buyamerican") : GetBoolAttributeValue(PreImage, "tbs_buyamerican");
@@ -226,9 +253,13 @@ namespace Falk_Plugins.Pricing_Master
                             Money stampedPrice = stamped
                                 ? new Money(RoundUpToNearest50(totalSQFT * 0.06m + baseAmount) * 1.75m * currencyCode.exchangeRate)
                                 : null;
-                            Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
-                                ? new Money(totalFilteredSQFT * 0.3m + 10000)
-                                : null;
+                            //Money warrantyPrice = (warranty && totalFilteredSQFT > 0)
+                            //? new Money(totalFilteredSQFT * 0.3m + 10000)
+                            //: null;
+
+                            Money warrantyPrice = warranty
+                                 ? CalculateWarrantyPrice(totalFilteredSQFT, currencyCode)
+                                    : null;
 
                             SyncOrderProductRowSafe(targetEntity.Id, shopDrawings, shopPrice, ShopDrawingsRowName);
                             SyncOrderProductRowSafe(targetEntity.Id, stamped, stampedPrice, StampedSealedDrawingsRowName);
@@ -248,7 +279,7 @@ namespace Falk_Plugins.Pricing_Master
 
                     }
 
-                    
+
                 }
                 else if (context.InputParameters.Contains(CONST_TARGETENTITY) && (context.InputParameters[CONST_TARGETENTITY] is EntityReference))
                 {
@@ -299,7 +330,7 @@ namespace Falk_Plugins.Pricing_Master
 
                                 SafeUpdateParent(updatesalesorder);
 
-                                
+
                             }
                             catch (Exception ex)
                             {
@@ -309,7 +340,7 @@ namespace Falk_Plugins.Pricing_Master
                     }
                 }
 
-                
+
 
             }
             catch (Exception ex)
@@ -421,179 +452,198 @@ namespace Falk_Plugins.Pricing_Master
             {
                 int qty = Convert.ToInt32((decimal?)SQFT.GetAttributeValue<AliasedValue>("qty").Value);
                 return qty;
-               
+
             }
             return totalSQFT;
         }
 
-            private int ReadAggregateQty(string fetchXml)
+        private int ReadAggregateQty(string fetchXml)
+        {
+            Entity result = service.RetrieveMultiple(new FetchExpression(fetchXml)).Entities.FirstOrDefault();
+            if (result != null && result.Contains("qty"))
             {
-                Entity result = service.RetrieveMultiple(new FetchExpression(fetchXml)).Entities.FirstOrDefault();
-                if (result != null && result.Contains("qty"))
+                object value = result.GetAttributeValue<AliasedValue>("qty").Value;
+                if (value != null)
                 {
-                    object value = result.GetAttributeValue<AliasedValue>("qty").Value;
-                    if (value != null)
-                    {
-                        return Convert.ToInt32(value);
-                    }
+                    return Convert.ToInt32(value);
                 }
-                return 0;
             }
-            #endregion
+            return 0;
+        }
+        #endregion
 
-            #region Write-in row sync
-            /// <summary>
-            /// Write-in rows are identified by isproductoverridden = true AND
-            /// productdescription = row name.
-            /// </summary>
-            private List<Entity> GetOrderProductRows(Guid salesorderId, string rowName)
+        #region Write-in row sync
+        /// <summary>
+        /// Write-in rows are identified by isproductoverridden = true AND
+        /// productdescription = row name.
+        /// </summary>
+        private List<Entity> GetOrderProductRows(Guid salesorderId, string rowName)
+        {
+            QueryExpression query = new QueryExpression("salesorderdetail")
             {
-                QueryExpression query = new QueryExpression("salesorderdetail")
-                {
-                    ColumnSet = new ColumnSet("salesorderdetailid", "productdescription", "priceperunit", "quantity", "tbs_sqftamount")
-                };
+                ColumnSet = new ColumnSet("salesorderdetailid", "productdescription", "priceperunit", "quantity", "tbs_sqftamount")
+            };
 
-                query.Criteria.AddCondition("salesorderid", ConditionOperator.Equal, salesorderId);
-                query.Criteria.AddCondition("isproductoverridden", ConditionOperator.Equal, true);
+            query.Criteria.AddCondition("salesorderid", ConditionOperator.Equal, salesorderId);
+            query.Criteria.AddCondition("isproductoverridden", ConditionOperator.Equal, true);
 
-                return service.RetrieveMultiple(query).Entities
-                    .Where(e => string.Equals(
-                        (e.GetAttributeValue<string>("productdescription") ?? "").Trim(),
-                        rowName,
-                        StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-            }
+            return service.RetrieveMultiple(query).Entities
+                .Where(e => string.Equals(
+                    (e.GetAttributeValue<string>("productdescription") ?? "").Trim(),
+                    rowName,
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
 
-            private void SyncOrderProductRowSafe(Guid salesorderId, bool enabled, Money priceMoney, string rowName)
+        private void SyncOrderProductRowSafe(Guid salesorderId, bool enabled, Money priceMoney, string rowName)
+        {
+            decimal price = priceMoney != null ? priceMoney.Value : 0m;
+            List<Entity> matches = GetOrderProductRows(salesorderId, rowName);
+
+            tracingService.Trace("ORDER SYNC | Row={0} Enabled={1} Price={2} ExistingRows={3}",
+                rowName, enabled, price, matches.Count);
+
+            if (enabled && price > 0m)
             {
-                decimal price = priceMoney != null ? priceMoney.Value : 0m;
-                List<Entity> matches = GetOrderProductRows(salesorderId, rowName);
-
-                tracingService.Trace("ORDER SYNC | Row={0} Enabled={1} Price={2} ExistingRows={3}",
-                    rowName, enabled, price, matches.Count);
-
-                if (enabled && price > 0m)
+                if (matches.Count > 0)
                 {
-                    if (matches.Count > 0)
+                    Entity existing = matches[0];
+                    Money existingPrice = existing.GetAttributeValue<Money>("priceperunit");
+                    decimal existingQty = existing.GetAttributeValue<decimal?>("quantity") ?? 0m;
+
+                    if (existingPrice == null || existingPrice.Value != price || existingQty != 1m)
                     {
-                        Entity existing = matches[0];
-                        Money existingPrice = existing.GetAttributeValue<Money>("priceperunit");
-                        decimal existingQty = existing.GetAttributeValue<decimal?>("quantity") ?? 0m;
-
-                        if (existingPrice == null || existingPrice.Value != price || existingQty != 1m)
-                        {
-                            Entity updateProduct = new Entity("salesorderdetail", existing.Id);
-                            updateProduct["ispriceoverridden"] = true;
-                            updateProduct["priceperunit"] = new Money(price);
+                        Entity updateProduct = new Entity("salesorderdetail", existing.Id);
+                        updateProduct["ispriceoverridden"] = true;
+                        updateProduct["priceperunit"] = new Money(price);
                         updateProduct["tbs_sqftamount"] = new Money(price);
                         updateProduct["quantity"] = 1m;
-                            updateProduct["tbs_baseprice"] = new Money(price);
-                            UpdateBypassingCustomLogic(updateProduct);
-                            tracingService.Trace("{0} order line updated.", rowName);
-                        }
-
-                        foreach (Entity duplicate in matches.Skip(1))
-                        {
-                            DeleteBypassingCustomLogic("salesorderdetail", duplicate.Id);
-                            tracingService.Trace("{0} duplicate order line deleted.", rowName);
-                        }
+                        updateProduct["tbs_baseprice"] = new Money(price);
+                        UpdateBypassingCustomLogic(updateProduct);
+                        tracingService.Trace("{0} order line updated.", rowName);
                     }
-                    else
+
+                    foreach (Entity duplicate in matches.Skip(1))
                     {
-                        Entity newProduct = new Entity("salesorderdetail");
-                        newProduct["salesorderid"] = new EntityReference("salesorder", salesorderId);
-                        newProduct["isproductoverridden"] = true;
-                        newProduct["productdescription"] = rowName;
-                        newProduct["quantity"] = 1m;
-                        newProduct["ispriceoverridden"] = true;
-                        newProduct["priceperunit"] = new Money(price);
-                    newProduct["tbs_sqftamount"] = new Money(price);
-                    newProduct["tbs_baseprice"] = new Money(price);
-                        CreateBypassingCustomLogic(newProduct);
-                        tracingService.Trace("{0} order line created.", rowName);
+                        DeleteBypassingCustomLogic("salesorderdetail", duplicate.Id);
+                        tracingService.Trace("{0} duplicate order line deleted.", rowName);
                     }
                 }
                 else
                 {
-                    // Toggle = No, or no price -> remove the line.
-                    foreach (Entity existing in matches)
-                    {
-                        DeleteBypassingCustomLogic("salesorderdetail", existing.Id);
-                        tracingService.Trace("{0} order line deleted.", rowName);
-                    }
+                    Entity newProduct = new Entity("salesorderdetail");
+                    newProduct["salesorderid"] = new EntityReference("salesorder", salesorderId);
+                    newProduct["isproductoverridden"] = true;
+                    newProduct["productdescription"] = rowName;
+                    newProduct["quantity"] = 1m;
+                    newProduct["ispriceoverridden"] = true;
+                    newProduct["priceperunit"] = new Money(price);
+                    newProduct["tbs_sqftamount"] = new Money(price);
+                    newProduct["tbs_baseprice"] = new Money(price);
+                    CreateBypassingCustomLogic(newProduct);
+                    tracingService.Trace("{0} order line created.", rowName);
                 }
             }
-
-            private void CreateBypassingCustomLogic(Entity entity)
+            else
             {
-                CreateRequest request = new CreateRequest { Target = entity };
-                request.Parameters["BypassCustomPluginExecution"] = true;
-                service.Execute(request);
-            }
-
-            private void UpdateBypassingCustomLogic(Entity entity)
-            {
-                UpdateRequest request = new UpdateRequest { Target = entity };
-                request.Parameters["BypassCustomPluginExecution"] = true;
-                service.Execute(request);
-            }
-
-            private void DeleteBypassingCustomLogic(string logicalName, Guid id)
-            {
-                DeleteRequest request = new DeleteRequest
+                // Toggle = No, or no price -> remove the line.
+                foreach (Entity existing in matches)
                 {
-                    Target = new EntityReference(logicalName, id)
-                };
-                request.Parameters["BypassCustomPluginExecution"] = true;
-                service.Execute(request);
-            }
-            #endregion
-
-            public static decimal RoundUpToNearest50(decimal value)
-            {
-                return Math.Ceiling(value / 50) * 50;
-            }
-
-            private void InitProperties(LocalPluginContext localcontext)
-            {
-                //// Obtain the execution context service from the LocalContext.
-                context = localcontext.PluginExecutionContext;
-                if (context == null)
-                {
-                    throw new InvalidPluginExecutionException("Failed to retrieve Plugin Execution Context !");
-                }
-
-                //Get the Organization Service from the LocalContext
-                service = localcontext.OrganizationService;
-                if (service == null)
-                {
-                    throw new InvalidPluginExecutionException("Failed to retrieve Organization Service !");
-                }
-
-                //Get the Tracing Service from the LocalContext
-                tracingService = localcontext.TracingService;
-                if (tracingService == null)
-                {
-                    throw new InvalidPluginExecutionException("Failed to retrieve Tracing Service !");
+                    DeleteBypassingCustomLogic("salesorderdetail", existing.Id);
+                    tracingService.Trace("{0} order line deleted.", rowName);
                 }
             }
-            private Currency GetOrderCurrencyIsoCode(Entity target, Entity preImage)
+        }
+
+        private void CreateBypassingCustomLogic(Entity entity)
+        {
+            CreateRequest request = new CreateRequest { Target = entity };
+            request.Parameters["BypassCustomPluginExecution"] = true;
+            service.Execute(request);
+        }
+
+        private void UpdateBypassingCustomLogic(Entity entity)
+        {
+            UpdateRequest request = new UpdateRequest { Target = entity };
+            request.Parameters["BypassCustomPluginExecution"] = true;
+            service.Execute(request);
+        }
+
+        private void DeleteBypassingCustomLogic(string logicalName, Guid id)
+        {
+            DeleteRequest request = new DeleteRequest
             {
-                EntityReference currencyRef = null;
+                Target = new EntityReference(logicalName, id)
+            };
+            request.Parameters["BypassCustomPluginExecution"] = true;
+            service.Execute(request);
+        }
+        #endregion
 
-                if (target.Contains("transactioncurrencyid"))
-                {
-                    currencyRef = target.GetAttributeValue<EntityReference>("transactioncurrencyid");
-                }
-                else if (preImage.Contains("transactioncurrencyid"))
-                {
-                    currencyRef = preImage.GetAttributeValue<EntityReference>("transactioncurrencyid");
-                }
+        public static decimal RoundUpToNearest50(decimal value)
+        {
+            return Math.Ceiling(value / 50) * 50;
+        }
 
-                Currency currencyEntity = PluginBase.GetCurrencyExchangeRate(service, currencyRef);
-                return currencyEntity;
+        private Money CalculateWarrantyPrice(int filteredSQFT, Currency currency)
+        {
+            if (filteredSQFT <= 0) return null;
 
+            decimal price = filteredSQFT * 0.3m + 10000m;
+
+            if (currency.isoCode == "CAD")
+            {
+                price *= currency.exchangeRate;
             }
+
+            tracingService.Trace("Warranty | Currency={0} Rate={1} SQFT={2} Price={3}",
+                currency.isoCode, currency.exchangeRate, filteredSQFT, price);
+
+            return new Money(price);
+        }
+
+
+
+        private void InitProperties(LocalPluginContext localcontext)
+        {
+            //// Obtain the execution context service from the LocalContext.
+            context = localcontext.PluginExecutionContext;
+            if (context == null)
+            {
+                throw new InvalidPluginExecutionException("Failed to retrieve Plugin Execution Context !");
+            }
+
+            //Get the Organization Service from the LocalContext
+            service = localcontext.OrganizationService;
+            if (service == null)
+            {
+                throw new InvalidPluginExecutionException("Failed to retrieve Organization Service !");
+            }
+
+            //Get the Tracing Service from the LocalContext
+            tracingService = localcontext.TracingService;
+            if (tracingService == null)
+            {
+                throw new InvalidPluginExecutionException("Failed to retrieve Tracing Service !");
+            }
+        }
+        private Currency GetOrderCurrencyIsoCode(Entity target, Entity preImage)
+        {
+            EntityReference currencyRef = null;
+
+            if (target.Contains("transactioncurrencyid"))
+            {
+                currencyRef = target.GetAttributeValue<EntityReference>("transactioncurrencyid");
+            }
+            else if (preImage.Contains("transactioncurrencyid"))
+            {
+                currencyRef = preImage.GetAttributeValue<EntityReference>("transactioncurrencyid");
+            }
+
+            Currency currencyEntity = PluginBase.GetCurrencyExchangeRate(service, currencyRef);
+            return currencyEntity;
+
+        }
 
         private bool IsFromQuoteConversion()
         {
@@ -610,4 +660,4 @@ namespace Falk_Plugins.Pricing_Master
             return false;
         }
     }
-    }
+}

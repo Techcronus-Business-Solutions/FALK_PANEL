@@ -93,6 +93,11 @@ namespace Falk.CustomAPI
                     case "owninguser":
                     case "owningteam":
                     case "owningbusinessunit":
+
+                    case "tbs_isapproved":
+                    case "tbs_docusignenvelopeid":
+                    case "tbs_signeddocumenturl":
+                    case "tbs_signeddate":
                         continue;
                 }
                 newQuote[attribute.Key] = attribute.Value;
@@ -104,6 +109,9 @@ namespace Falk.CustomAPI
             }
 
             newQuote["ownerid"] = new EntityReference("systemuser", context.InitiatingUserId);
+            newQuote["tbs_isapproved"] = false;
+
+            newQuote["tbs_docusignenvelopeid"] = null;
 
             newQuote["tbs_iscopy"] = true;
             newQuote["statecode"] = new OptionSetValue(0);
